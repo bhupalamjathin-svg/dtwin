@@ -1,0 +1,842 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rotating rig M1, condition monitor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --canvas:#D9DDE1; --panel:#F2F4F5; --sheet:#FFFFFF;
+  --ink:#1C252E; --ink2:#55606B; --ink3:#8B949D;
+  --rule:#B7BEC5; --rule2:#CDD3D8;
+  --trace:#1D4E89;
+  --warn-bg:#F5CB55; --warn-edge:#C7991C; --warn-ink:#7D5300;
+  --alarm:#B3142B; --alarm-ink:#A0122A; --alarm-tint:#F7DDE1; --warn-tint:#FBEFC6;
+  --font:"Barlow","Bahnschrift","DIN Alternate","Roboto Condensed","Segoe UI",system-ui,sans-serif;
+  --num:"Barlow Semi Condensed","Bahnschrift","DIN Alternate","Roboto Condensed","Segoe UI",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html{background:var(--canvas)}
+body{margin:0;color:var(--ink);font:400 15px/1.45 var(--font);-webkit-font-smoothing:antialiased}
+.num{font-family:var(--num);font-variant-numeric:tabular-nums}
+.wrap{max-width:none;margin:0;padding:16px clamp(14px,1.6vw,32px) 40px}
+:focus-visible{outline:2px solid var(--trace);outline-offset:2px}
+button{font:inherit}
+
+/* Header */
+.bar{display:flex;align-items:center;gap:22px;flex-wrap:wrap;padding-bottom:14px;border-bottom:1px solid var(--rule)}
+.asset{display:flex;align-items:center;gap:12px}
+.asset h1{margin:0;font-size:21px;font-weight:600;line-height:1.1}
+.asset p{margin:2px 0 0;font-size:13px;color:var(--ink2)}
+.state{font-weight:600;font-size:15px;padding:5px 12px;border:1.5px solid var(--ink);border-radius:3px;white-space:nowrap}
+.state.warning{background:var(--warn-bg);border-color:var(--warn-edge)}
+.state.fault{background:var(--alarm);border-color:var(--alarm);color:#fff}
+.meta{display:flex;gap:26px;flex-wrap:wrap;margin:0 0 0 auto}
+.meta dt{font-size:12px;color:var(--ink2)}
+.meta dd{margin:1px 0 0;font:500 16px var(--num);font-variant-numeric:tabular-nums;display:flex;align-items:center;gap:7px;white-space:nowrap}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;border:1.5px solid var(--ink2)}
+.link.live .dot{background:var(--ink);border-color:var(--ink)}
+.link.down{color:var(--alarm-ink)}
+.link.down .dot{border-color:var(--alarm-ink)}
+.btn{font:500 14px var(--font);color:var(--ink);background:transparent;border:1px solid var(--ink2);border-radius:3px;padding:7px 14px;cursor:pointer}
+.btn:hover{background:#fff}
+.btn:active{transform:translateY(1px)}
+
+/* Alarm banner */
+.alarm{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px 24px;align-items:center;margin-top:14px;padding:12px 16px;border:2px solid transparent;border-radius:3px}
+.alarm[hidden]{display:none}
+.alarm.warning{background:var(--warn-bg);border-color:var(--warn-edge)}
+.alarm.fault{background:var(--alarm);border-color:var(--alarm);color:#fff}
+.alarm strong{display:block;font-size:17px;font-weight:700;line-height:1.25}
+.alarm .sub{font-size:14px}
+.alarm .act{font-size:15px;font-weight:600;max-width:34ch}
+.alarm .right{display:flex;align-items:center;gap:14px}
+.alarm time{font:600 18px var(--num);font-variant-numeric:tabular-nums}
+.alarm .btn{color:inherit;border-color:currentColor}
+.alarm .btn:hover{background:rgba(255,255,255,.18)}
+.alarm .acked{font-size:13px}
+.alarm.warning.unack{animation:blinkW 1.2s steps(1) infinite}
+.alarm.fault.unack{animation:blinkF 1.2s steps(1) infinite}
+@keyframes blinkW{50%{border-color:var(--ink)}}
+@keyframes blinkF{50%{border-color:#fff}}
+
+/* Layout */
+.grid{display:grid;gap:16px;margin-top:16px;grid-template-columns:minmax(0,2.1fr) minmax(330px,1fr);
+  grid-template-areas:"draw read" "trend trend" "kg wo" "log ask"}
+.sheet{grid-area:draw}.read{grid-area:read}.trends{grid-area:trend}.kg{grid-area:kg}.wo{grid-area:wo}.log{grid-area:log}.ask{grid-area:ask}
+.panel{background:var(--panel);border:1px solid var(--rule2);border-radius:4px;padding:16px 18px;min-width:0}
+.panel h2{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:0 0 12px;font-size:16px;font-weight:600}
+.panel h2 small{font-size:13px;font-weight:400;color:var(--ink2)}
+.panel h3{margin:0 0 6px;font-size:13px;font-weight:500;color:var(--ink2)}
+.stale .live-value{opacity:.45}
+
+/* Drawing sheet */
+.sheet{background:var(--sheet);border:1px solid var(--rule);border-radius:2px;padding:9px;display:flex}
+.frame{border:1px solid var(--ink);flex:1;display:flex;flex-direction:column;min-width:0}
+.drawwrap{margin:auto 0}
+.frame svg{display:block;width:100%;height:auto;padding:6px 8px 0}
+.tb{display:flex;justify-content:flex-end}
+.tb dl{display:grid;grid-template-columns:repeat(4,auto);margin:0 -1px -1px 0;border:1px solid var(--ink);background:#fff}
+.tb dl div{padding:5px 12px 6px;border-left:1px solid var(--ink)}
+.tb dl div:first-child{border-left:0}
+.tb dt{font-size:11px;color:var(--ink2)}
+.tb dd{margin:0;font:600 14px var(--num);font-variant-numeric:tabular-nums;white-space:nowrap}
+.part{fill:#fff;stroke:var(--ink);stroke-width:1.4;transition:fill .25s,stroke .25s}
+.part.hot{fill:var(--alarm-tint);stroke:var(--alarm);stroke-width:2.4}
+.part.hotwarn{fill:var(--warn-tint);stroke:var(--warn-ink);stroke-width:2.2}
+.fin{stroke:var(--ink3);stroke-width:1}
+.hidden-line{stroke:var(--ink3);stroke-dasharray:4 3;fill:none}
+.centerline{stroke:var(--ink3);stroke-width:1;stroke-dasharray:22 4 3 4}
+.spin{stroke:var(--ink2);stroke-width:6;stroke-dasharray:3 7}
+.fan{stroke:var(--ink2);stroke-width:8;stroke-dasharray:3 6}
+.dir{fill:none;stroke:var(--ink);stroke-width:1.4}
+.leader{stroke:var(--ink2);stroke-width:1;fill:none}
+.leader-end{fill:var(--ink2)}
+.c-name{font:500 13px var(--font);fill:var(--ink2)}
+.c-val{font:600 21px var(--num);fill:var(--ink)}
+.c-sub{font:500 14px var(--num);fill:var(--ink2)}
+.c-val.warning,.c-sub.warning{fill:var(--warn-ink)}
+.c-val.fault,.c-sub.fault{fill:var(--alarm-ink)}
+.note{font:400 12px var(--font);fill:var(--ink3)}
+.view-label{font:500 13px var(--font);fill:var(--ink2)}
+
+/* Readout */
+.health{display:flex;align-items:baseline;gap:8px;margin-top:-2px}
+.health b{font:600 68px/1 var(--num);font-variant-numeric:tabular-nums}
+.health span{font:500 18px var(--num);color:var(--ink2)}
+.health b.warning{color:var(--warn-ink)}.health b.fault{color:var(--alarm-ink)}
+.scale{position:relative;margin:14px 0 4px}
+.zones{display:flex;height:12px;border:1px solid var(--ink3)}
+.zones i{display:block;height:100%}
+.z-alarm{background:repeating-linear-gradient(135deg,#E9C6CB 0 4px,#F4E1E4 4px 8px)}
+.z-warn{background:#F2E3B5}
+.z-ok{background:#DCE1E5}
+.marker{position:absolute;top:-6px;width:3px;height:24px;background:var(--ink);transform:translateX(-1.5px);transition:left .3s}
+.ticks{position:relative;height:16px;font:500 12px var(--num);color:var(--ink2)}
+.ticks span{position:absolute;transform:translateX(-50%)}
+.ticks span:first-child{transform:none}.ticks span:last-child{transform:translateX(-100%)}
+.health-note{margin:8px 0 0;font-size:14px;color:var(--ink2)}
+.rule{border:0;border-top:1px solid var(--rule2);margin:16px 0}
+.diag-title{margin:0;font-size:18px;font-weight:600;line-height:1.3}
+.diag-text{margin:4px 0 0;color:var(--ink2);font-size:14px;max-width:60ch}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:14px 0 0;font-size:14px}
+.kv dt{color:var(--ink2)}
+.kv dd{margin:0;font-weight:600;text-align:right}
+.kv dd.warning{color:var(--warn-ink)}.kv dd.fault{color:var(--alarm-ink)}
+.symptoms{display:grid;gap:7px;margin-top:4px}
+.sym{display:grid;grid-template-columns:minmax(0,9.5em) 1fr 40px;gap:10px;align-items:center;font-size:14px}
+.sym .track{height:8px;background:var(--rule2)}
+.sym .fill{height:100%;background:var(--ink2);transition:width .3s}
+.sym .pct{text-align:right;font:600 14px var(--num)}
+.muted{color:var(--ink2);font-size:14px;margin:0}
+
+/* Trends */
+.trend-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.trend,.spec{background:#fff;border:1px solid var(--rule2);padding:10px 12px 8px}
+.trend header,.spec header{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.trend h3,.spec h3{margin:0;font-size:14px;font-weight:500;color:var(--ink2)}
+.trend header b,.spec header b{font:600 22px var(--num);font-variant-numeric:tabular-nums}
+.spec header b{font-size:18px}
+.trend header b.warning{color:var(--warn-ink)}.trend header b.fault{color:var(--alarm-ink)}
+.trend canvas{display:block;width:100%;height:118px;margin-top:4px}
+.trend p{margin:2px 0 0;font-size:12px;color:var(--ink2)}
+.spec{margin-top:14px}
+.spec canvas{display:block;width:100%;height:180px;margin-top:4px}
+.spec .legend{display:flex;flex-wrap:wrap;gap:4px 20px;font-size:13px;color:var(--ink2)}
+.spec .legend b{color:var(--ink);font-weight:600}
+
+/* Reasoning chain */
+.chain{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;align-items:stretch;gap:8px 0}
+.chain li{display:flex;align-items:stretch}
+.step{background:#fff;border:1px solid var(--rule);border-radius:3px;padding:8px 12px;min-width:120px}
+.step small{display:block;font-size:12px;color:var(--ink2)}
+.step span{display:block;font-size:15px;font-weight:600;line-height:1.25}
+.step.fault{border:2px solid var(--alarm);background:var(--alarm-tint)}
+.step.action{background:#E6EAED;border-color:var(--ink2)}
+.arrow{display:flex;align-items:center;padding:0 6px;color:var(--ink3)}
+.kg-foot{margin:12px 0 0;font-size:13px;color:var(--ink2)}
+
+/* Work order */
+.ticket{background:#fff;border:1px solid var(--rule);padding:12px 14px}
+.ticket .top{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.ticket .id{font:600 18px var(--num)}
+.badge{font-size:13px;font-weight:600;padding:2px 8px;border:1.5px solid var(--ink);border-radius:3px}
+.badge.closed{border-color:var(--ink3);color:var(--ink2)}
+.ticket h3{margin:8px 0 2px;font-size:16px;color:var(--ink);font-weight:600}
+.ticket .kv{margin-top:8px}
+.checks{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px}
+.checks label{display:flex;gap:9px;align-items:flex-start;font-size:14px;cursor:pointer}
+.checks input{margin-top:3px;accent-color:var(--ink);width:15px;height:15px}
+.checks input:checked+span{color:var(--ink2);text-decoration:line-through}
+
+/* Incidents */
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{font-weight:500;color:var(--ink2);text-align:left;padding:6px 10px;border-bottom:1px solid var(--rule)}
+td{padding:8px 10px;border-bottom:1px solid var(--rule2);vertical-align:top}
+td.t{font:500 15px var(--num);white-space:nowrap}
+.sev{display:inline-flex;align-items:center;gap:7px}
+.sev i{width:10px;height:10px;display:inline-block;border:1px solid var(--ink2)}
+.sev.fault i{background:var(--alarm);border-color:var(--alarm)}
+.sev.warning i{background:var(--warn-bg);border-color:var(--warn-edge)}
+.table-wrap{overflow-x:auto}
+
+/* Ask */
+.chatlog{height:220px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:2px 2px 6px}
+.msg{max-width:88%;padding:8px 11px;font-size:14px;border-radius:3px;background:#fff;border:1px solid var(--rule2)}
+.msg.me{align-self:flex-end;background:#E3E8EC;border-color:#E3E8EC}
+.msg.sys{color:var(--ink2);background:transparent;border:0;padding-left:0}
+.suggest{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.suggest button{font-size:13px;padding:4px 10px;border:1px solid var(--rule);background:#fff;border-radius:3px;cursor:pointer;color:var(--ink)}
+.suggest button:hover{border-color:var(--ink2)}
+.askrow{display:flex;gap:8px}
+.askrow input{flex:1;min-width:0;font:400 15px var(--font);padding:8px 10px;border:1px solid var(--ink3);border-radius:3px;background:#fff;color:var(--ink)}
+
+@media (max-width:1100px){
+  .grid{grid-template-columns:minmax(0,1fr);grid-template-areas:"draw" "read" "trend" "kg" "wo" "ask" "log"}
+}
+@media (max-width:760px){
+  .wrap{padding:12px 14px 32px}
+  .meta{margin-left:0;gap:18px}
+  .trend-row{grid-template-columns:minmax(0,1fr)}
+  .alarm{grid-template-columns:minmax(0,1fr)}
+  .tb dl{grid-template-columns:repeat(2,auto)}
+  .tb dl div:nth-child(3){border-left:0}
+  .tb dl div:nth-child(n+3){border-top:1px solid var(--ink)}
+  .drawwrap{overflow-x:auto}
+  .drawwrap svg{min-width:640px}
+  .chain{flex-direction:column}
+  .arrow{padding:2px 0 2px 18px;transform:rotate(90deg);width:20px}
+}
+@media (prefers-reduced-motion:reduce){
+  .alarm.unack{animation:none}
+  *{transition:none!important}
+}
+</style>
+</head>
+<body>
+<div class="wrap" id="app">
+
+<header class="bar">
+  <div class="asset">
+    <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="15" fill="none" stroke="#1C252E" stroke-width="1.6"/><circle cx="17" cy="17" r="5" fill="none" stroke="#1C252E" stroke-width="1.6"/><path d="M17 0v34M0 17h34" stroke="#8B949D" stroke-width="1" stroke-dasharray="6 2 1.5 2"/></svg>
+    <div><h1>Rotating rig M1</h1><p>Condition monitor</p></div>
+  </div>
+  <div id="state" class="state">Waiting for data</div>
+  <dl class="meta">
+    <div><dt>Link</dt><dd id="link" class="link"><i class="dot"></i><span id="linkTxt">Connecting</span></dd></div>
+    <div><dt>Last sample</dt><dd id="lastPacket">—</dd></div>
+    <div><dt>Speed limit</dt><dd id="limitTop">—</dd></div>
+  </dl>
+  <button class="btn" id="resetBtn" type="button">Clear trends</button>
+</header>
+
+<div id="alarm" class="alarm" role="alert" hidden>
+  <div><strong id="alarmTitle"></strong><span class="sub" id="alarmText"></span></div>
+  <div class="act" id="alarmAction"></div>
+  <div class="right">
+    <time id="alarmAge" title="Time since the alarm was raised">00:00</time>
+    <button class="btn" id="ackBtn" type="button">Acknowledge</button>
+    <span class="acked" id="ackedTxt" hidden></span>
+  </div>
+</div>
+
+<main class="grid">
+
+  <section class="sheet" aria-label="Live drawing of the rig">
+    <div class="frame">
+      <div class="drawwrap"><svg id="drawing" viewBox="0 0 800 290" role="img" aria-label="Side view of the rig with live values on each component">
+        <defs>
+          <pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" stroke="#8B949D" stroke-width="1"/></pattern>
+        </defs>
+        <g id="rig">
+          <line class="centerline" x1="36" y1="190" x2="640" y2="190"/>
+          <rect class="part" data-node="comp:shaft" x="262" y="185" width="348" height="10"/>
+          <line id="spin" class="spin" x1="208" y1="190" x2="608" y2="190"/>
+          <rect class="part" data-node="comp:mount" x="40" y="262" width="590" height="14" style="fill:url(#hatch)"/>
+          <g>
+            <rect class="part" data-node="comp:motor" x="72" y="234" width="30" height="28"/>
+            <rect class="part" data-node="comp:motor" x="156" y="234" width="30" height="28"/>
+            <rect class="part" data-node="comp:motor" x="44" y="156" width="16" height="68" rx="3"/>
+            <line id="fan" class="fan" x1="52" y1="160" x2="52" y2="220"/>
+            <rect class="part" data-node="comp:motor" x="60" y="146" width="136" height="88" rx="4"/>
+            <rect class="part" data-node="comp:motor" x="110" y="134" width="34" height="12"/>
+            <line class="fin" x1="76" y1="154" x2="76" y2="226"/><line class="fin" x1="90" y1="154" x2="90" y2="226"/><line class="fin" x1="104" y1="154" x2="104" y2="226"/><line class="fin" x1="118" y1="154" x2="118" y2="226"/><line class="fin" x1="132" y1="154" x2="132" y2="226"/><line class="fin" x1="146" y1="154" x2="146" y2="226"/><line class="fin" x1="160" y1="154" x2="160" y2="226"/><line class="fin" x1="174" y1="154" x2="174" y2="226"/>
+            <rect class="part" data-node="comp:motor" x="196" y="162" width="12" height="56"/>
+            <rect class="part" data-node="comp:motor" x="208" y="186" width="24" height="8"/>
+          </g>
+          <rect class="part" data-node="comp:coupler" x="232" y="176" width="30" height="28" rx="2"/>
+          <line class="fin" x1="242" y1="176" x2="242" y2="204"/><line class="fin" x1="252" y1="176" x2="252" y2="204"/>
+          <g>
+            <rect class="part" data-node="comp:bearing_de" x="304" y="248" width="72" height="14"/>
+            <rect class="part" data-node="comp:bearing_de" x="318" y="160" width="44" height="88" rx="3"/>
+            <line class="hidden-line" x1="318" y1="178" x2="362" y2="178"/><line class="hidden-line" x1="318" y1="202" x2="362" y2="202"/>
+            <rect class="part" data-node="sensor:accel" x="332" y="150" width="16" height="10"/>
+          </g>
+          <rect class="part" data-node="comp:disc" x="452" y="128" width="16" height="124" rx="2"/>
+          <rect class="part" data-node="sensor:rpm" x="478" y="234" width="14" height="28"/>
+          <g id="dirArrow"><path class="dir" d="M620 172 A18 18 0 1 1 620 208"/><path d="M620 208l7 -6l-1 9z" fill="#1C252E"/></g>
+          <g>
+            <rect class="part" data-node="comp:bearing_nde" x="546" y="248" width="72" height="14"/>
+            <rect class="part" data-node="comp:bearing_nde" x="560" y="160" width="44" height="88" rx="3"/>
+            <line class="hidden-line" x1="560" y1="178" x2="604" y2="178"/><line class="hidden-line" x1="560" y1="202" x2="604" y2="202"/>
+          </g>
+        </g>
+
+        <path class="leader" d="M100 84V146"/><circle class="leader-end" cx="100" cy="146" r="2.5"/>
+        <text class="c-name" x="56" y="30">Motor</text>
+        <text x="56" y="54"><tspan id="cvCur" class="c-val">—</tspan></text><text x="56" y="74"><tspan id="cvTemp" class="c-sub">—</tspan></text>
+
+        <path class="leader" d="M262 84V112H340V150"/><circle class="leader-end" cx="340" cy="150" r="2.5"/>
+        <text class="c-name" x="232" y="30">Drive-end bearing, vibration</text>
+        <text x="232" y="54"><tspan id="cvRms" class="c-val">—</tspan></text><text x="232" y="74"><tspan id="cvKur" class="c-sub">—</tspan></text>
+
+        <path class="leader" d="M520 66V100H460V128"/><circle class="leader-end" cx="460" cy="128" r="2.5"/>
+        <text class="c-name" x="500" y="30">Shaft speed</text>
+        <text x="500" y="54"><tspan id="cvRpm" class="c-val">—</tspan></text>
+
+        <path class="leader" d="M650 66V100H582V160"/><circle class="leader-end" cx="582" cy="160" r="2.5"/>
+        <text class="c-name" x="630" y="30">Non-drive-end bearing</text>
+        <text x="630" y="54"><tspan class="c-sub">no sensor fitted</tspan></text>
+
+        <g>
+          <line class="centerline" x1="664" y1="184" x2="772" y2="184"/>
+          <line class="centerline" x1="718" y1="130" x2="718" y2="238"/>
+          <g id="endview">
+            <circle class="part" data-node="comp:disc" cx="718" cy="184" r="46"/>
+            <circle class="part" cx="718" cy="184" r="11"/>
+            <circle class="part" cx="718" cy="152" r="4"/><circle class="part" cx="750" cy="184" r="4"/><circle class="part" cx="718" cy="216" r="4"/><circle class="part" cx="686" cy="184" r="4"/>
+            <rect x="714" y="141" width="8" height="5" fill="#1C252E"/>
+          </g>
+          <text class="view-label" x="718" y="258" text-anchor="middle">Disc, end view</text>
+          <text class="note" x="718" y="274" text-anchor="middle">rotation slowed for display</text>
+        </g>
+      </svg></div>
+      <div class="tb">
+        <dl>
+          <div><dt>Asset</dt><dd>M1</dd></div>
+          <div><dt>Source</dt><dd id="src">—</dd></div>
+          <div><dt>Samples</dt><dd id="samples">0</dd></div>
+          <div><dt>Uptime</dt><dd id="uptime">—</dd></div>
+        </dl>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel read" aria-label="Health and diagnosis">
+    <h2>Machine health</h2>
+    <div class="health live-value"><b id="healthNum">—</b><span>of 100</span></div>
+    <div class="scale" aria-hidden="true">
+      <div class="zones"><i class="z-alarm" id="zA"></i><i class="z-warn" id="zW"></i><i class="z-ok" id="zO"></i></div>
+      <div class="marker" id="marker" style="left:0"></div>
+    </div>
+    <div class="ticks" aria-hidden="true" id="ticks"></div>
+    <p class="health-note" id="healthNote">Waiting for the first sample.</p>
+
+    <hr class="rule">
+    <h3>Diagnosis</h3>
+    <p class="diag-title" id="diagTitle">—</p>
+    <p class="diag-text" id="diagText"></p>
+    <dl class="kv">
+      <dt>Classifier output</dt><dd id="faultType">—</dd>
+      <dt>Confidence</dt><dd id="rfConf" class="num">—</dd>
+      <dt>Speed limit</dt><dd id="limitTxt">—</dd>
+    </dl>
+
+    <hr class="rule">
+    <h3>What the model is reacting to</h3>
+    <div class="symptoms" id="symptoms"><p class="muted">No feature is outside its baseline.</p></div>
+  </section>
+
+  <section class="panel trends" aria-label="Trends and spectrum">
+    <h2>Trends <small>last 9 seconds at 10 samples per second</small></h2>
+    <div class="trend-row">
+      <div class="trend"><header><h3>Vibration, RMS</h3><b id="rmsValue" class="live-value">—</b></header><canvas id="rmsChart" aria-label="RMS vibration trend"></canvas><p id="rmsLim"></p></div>
+      <div class="trend"><header><h3>Kurtosis</h3><b id="kurValue" class="live-value">—</b></header><canvas id="kurChart" aria-label="Kurtosis trend"></canvas><p id="kurLim"></p></div>
+      <div class="trend"><header><h3>Motor current</h3><b id="curValue" class="live-value">—</b></header><canvas id="curChart" aria-label="Motor current trend"></canvas><p id="curLim"></p></div>
+    </div>
+    <div class="spec">
+      <header><h3>Vibration spectrum</h3><b id="peakValue" class="live-value">—</b></header>
+      <canvas id="specChart" aria-label="Vibration spectrum with shaft-speed markers"></canvas>
+      <div class="legend"><span><b>1×</b> shaft speed <span id="oneX" class="num">—</span></span><span><b>2×</b> <span id="twoX" class="num">—</span></span><span>Shaded: bearing defect band <span id="bandTxt" class="num"></span></span></div>
+    </div>
+  </section>
+
+  <section class="panel kg" aria-label="Reasoning path">
+    <h2>Why the system thinks this <small id="pathConf"></small></h2>
+    <ol class="chain" id="kgPath"></ol>
+    <p class="kg-foot" id="kgFoot"></p>
+  </section>
+
+  <section class="panel wo" aria-label="Work order">
+    <h2>Work order</h2>
+    <div id="woBody"><p class="muted">No open work order. One is raised automatically when the machine is speed-limited.</p></div>
+  </section>
+
+  <section class="panel log" aria-label="Incident history">
+    <h2>Incident history <small id="incCount"></small></h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Started</th><th>Event</th><th>Severity</th><th>State</th></tr></thead>
+      <tbody id="incBody"><tr><td colspan="4" class="muted">Loading incidents…</td></tr></tbody>
+    </table></div>
+  </section>
+
+  <section class="panel ask" aria-label="Ask the machine">
+    <h2>Ask the machine</h2>
+    <div class="chatlog" id="chatlog" aria-live="polite"><div class="msg sys">Ask about the current state, the cause of an alarm, or what to check.</div></div>
+    <div class="suggest" id="suggest">
+      <button type="button">Why is it speed-limited?</button>
+      <button type="button">What should I check?</button>
+      <button type="button">How healthy is it?</button>
+    </div>
+    <form class="askrow" id="askForm" autocomplete="off">
+      <input id="chatin" aria-label="Your question" placeholder="Type a question">
+      <button class="btn" type="submit">Ask</button>
+    </form>
+  </section>
+
+</main>
+</div>
+
+<script>
+/* Settings the team can tune for the real rig */
+const CFG = {
+  // [warning, alarm], or 'auto' = learn mean+3σ / mean+5σ from the first healthy samples
+  limits: { rms: 'auto', kurtosis: [4.0, 6.0], current: 'auto' },
+  learnSamples: 100,                        // 10 s of healthy data at 10 Hz
+  partMap: {},                              // optional: backend id -> drawing parts, e.g. {'comp:bearing':['comp:bearing_de']}
+  health: { warn: 85, alarm: 60 },          // health below these is warning / alarm
+  speedByLevel: { 1: 84, 2: 62 },           // % of rated speed for each derate level
+  windowSize: 90,                           // samples kept in trends (90 at 10 Hz = 9 s)
+  bearingBand: [118, 332],                  // Hz
+  spectrumMaxHz: 360,
+  ratedRpm: 2850,                           // full speed; drawing animation scales with rpm / ratedRpm
+  askEndpoint: '/ask'                       // POST {question, state} -> {answer}; falls back to local answers
+};
+
+const FALLBACK_LABELS = {
+  'sym:vibration':'vibration signature','sym:crest_factor':'crest factor above baseline',
+  'comp:bearing_nde':'non-drive-end bearing','comp:bearing_de':'drive-end bearing','comp:disc':'disc','comp:motor':'motor','comp:coupler':'coupler','comp:shaft':'shaft','comp:mount':'mount',
+  'fault:bearing_outer_race':'bearing outer-race wear','fault:imbalance':'imbalance','fault:looseness':'mechanical looseness','fault:overload':'overload',
+  'act:derate':'limit speed','act:inspect':'inspect bearing','act:lubricate':'schedule lubrication'
+};
+const TYPE = { sym:'Symptom', comp:'Component', fault:'Fault', act:'Action', sensor:'Sensor' };
+const COL = { ink:'#1C252E', ink2:'#55606B', ink3:'#8B949D', rule:'#DDE2E6', trace:'#1D4E89', warn:'#B98200', alarm:'#B3142B', band:'#ECEFF1' };
+const CANVAS_FONT = '500 11px Barlow, Bahnschrift, "Segoe UI", sans-serif';
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const cap = s => s ? String(s).charAt(0).toUpperCase() + String(s).slice(1) : '';
+const fmt = (v, d) => (v == null || isNaN(v)) ? '—' : Number(v).toFixed(d);
+const zoneOf = (v, lim) => !lim || v == null ? '' : v >= lim[1] ? 'fault' : v >= lim[0] ? 'warning' : '';
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ---------- limits: fixed from CFG or learned from healthy data ---------- */
+const learned = {}, learnBuf = { rms:[], kurtosis:[], current:[] };
+const limitsFor = key => Array.isArray(CFG.limits[key]) ? CFG.limits[key] : (learned[key] || null);
+function learn(key, v){
+  if (Array.isArray(CFG.limits[key]) || learned[key] || S.status !== 'healthy' || v == null || isNaN(v)) return;
+  const b = learnBuf[key]; b.push(v);
+  if (b.length >= CFG.learnSamples){
+    const m = b.reduce((a, x) => a + x, 0) / b.length;
+    const sd = Math.max(Math.sqrt(b.reduce((a, x) => a + (x - m) ** 2, 0) / b.length), Math.abs(m) * 0.02, 1e-6);
+    learned[key] = [m + 3 * sd, m + 5 * sd];
+  }
+  limitText();
+}
+function limitText(){
+  const unit = { rms:' g', kurtosis:'', current:' A' };
+  [['rms','rmsLim'],['kurtosis','kurLim'],['current','curLim']].forEach(([k, id]) => {
+    const l = limitsFor(k);
+    $(id).textContent = l ? `Warning ${niceNum(l[0])}${unit[k]}, alarm ${niceNum(l[1])}${unit[k]}${Array.isArray(CFG.limits[k]) ? '' : ' (learned)'}`
+      : `Learning the normal range (${learnBuf[k].length} of ${CFG.learnSamples} samples)`;
+  });
+}
+
+/* ---------- accept small differences in the backend's message shape ---------- */
+function normStatus(x){
+  const t = String(x ?? 'healthy').toLowerCase();
+  if (/fault|alarm|crit|danger|trip/.test(t)) return 'fault';
+  if (/warn|degrad|watch|anomal|caution/.test(t)) return 'warning';
+  return 'healthy';
+}
+function normalize(raw){
+  const d = { ...raw };
+  d.status = normStatus(raw.status);
+  d.features = raw.features || {};
+  if (d.current_a == null && raw.current != null) d.current_a = raw.current;
+  if (typeof d.ts === 'string') d.ts = Date.parse(d.ts) / 1000; else if (d.ts > 1e12) d.ts = d.ts / 1000;
+  if (d.health != null && d.health > 0 && d.health <= 1) d.health = d.health * 100;
+  d.kg_path = (raw.kg_path || []).map(x => typeof x === 'string' ? x : (x.id ?? x.node ?? String(x)));
+  const lbl = { ...(raw.kg_labels || {}) };
+  (raw.kg_path || []).forEach(x => { if (x && typeof x === 'object' && x.label) lbl[x.id ?? x.node] = x.label; });
+  d.kg_labels = lbl;
+  let a = raw.action_taken;
+  if (typeof a === 'string') a = { level:1, reason:a };
+  if (a && typeof a === 'object') a = { ...a, level: a.level ?? 1, reason: a.reason || 'protect the machine' };
+  d.action_taken = a || null;
+  const ml = raw.ml || {};
+  let sy = ml.symptoms ?? raw.symptoms ?? {};
+  if (Array.isArray(sy)) sy = Object.fromEntries(sy.map(x => Array.isArray(x) ? x : [x.id ?? x.name, x.conf ?? x.confidence ?? x.score ?? 1]));
+  d.ml = { rf_fault: ml.rf_fault ?? ml.fault ?? ml.label ?? ml.prediction ?? null,
+           rf_conf: ml.rf_conf ?? ml.confidence ?? ml.conf ?? raw.confidence ?? null, symptoms: sy };
+  if (!d.ml.rf_fault){
+    const fn = d.kg_path.find(i => i.startsWith('fault:'));
+    d.ml.rf_fault = d.status === 'healthy' ? 'normal' : fn ? labelFor(fn, d).toLowerCase() : 'abnormal behaviour';
+  }
+  if (d.diagnosis && typeof d.diagnosis === 'object') d.diagnosis = d.diagnosis.text ?? d.diagnosis.summary ?? d.diagnosis.label ?? '';
+  return d;
+}
+
+/* which parts of the drawing a graph node refers to */
+function partsFor(id){
+  if (CFG.partMap[id]) return CFG.partMap[id];
+  if (document.querySelector(`#drawing [data-node="${id}"]`)) return [id];
+  const k = id.toLowerCase();
+  if (/nde|non.?drive/.test(k)) return ['comp:bearing_nde'];
+  if (/bearing|race|ball/.test(k)) return ['comp:bearing_de', 'sensor:accel'];
+  if (/disc|rotor|imbalance|unbalance|flywheel/.test(k)) return ['comp:disc'];
+  if (/motor|winding|stator|overload|current/.test(k)) return ['comp:motor'];
+  if (/coupl|misalign/.test(k)) return ['comp:coupler'];
+  if (/mount|base|foot|bolt|frame|loose/.test(k)) return ['comp:mount'];
+  if (/shaft/.test(k)) return ['comp:shaft'];
+  return [];
+}
+
+const S = { status:null, d:null, rpm:0, packets:0, lastRecv:0, alarmSince:null, acked:false, ackedAt:null,
+  series:{ rms:[], kurtosis:[], current:[] }, peaks:[], wo:null, woKey:'', kgKey:'' };
+
+/* ---------- canvas ---------- */
+function fit(c){
+  const r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  const w = Math.max(1, Math.round(r.width * dpr)), h = Math.max(1, Math.round(r.height * dpr));
+  if (c.width !== w || c.height !== h){ c.width = w; c.height = h; }
+  const g = c.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,r.width,r.height);
+  return { g, w:r.width, h:r.height };
+}
+function niceNum(v){ const a = Math.abs(v); return a >= 100 ? v.toFixed(0) : a >= 10 ? v.toFixed(1) : a >= 1 ? v.toFixed(2) : v.toFixed(3); }
+
+function drawTrend(id, key){
+  const { g, w, h } = fit($(id));
+  const data = S.series[key], lim = limitsFor(key);
+  const L = 44, R = 8, T = 8, B = 18, pw = w - L - R, ph = h - T - B;
+  const pts = lim ? [...data, ...lim] : data.length ? data : [0, 1];
+  let lo = Math.min(...pts), hi = Math.max(...pts);
+  const pad = (hi - lo) * 0.2 || Math.abs(hi) * 0.1 || 1; lo -= pad; hi += pad;
+  const X = i => L + i * pw / (CFG.windowSize - 1), Y = v => T + ph - (v - lo) / (hi - lo) * ph;
+  g.font = CANVAS_FONT; g.textBaseline = 'middle';
+  for (let k = 0; k <= 3; k++){
+    const y = T + ph * k / 3, v = hi - (hi - lo) * k / 3;
+    g.strokeStyle = COL.rule; g.lineWidth = 1; g.beginPath(); g.moveTo(L, y); g.lineTo(L + pw, y); g.stroke();
+    g.fillStyle = COL.ink3; g.textAlign = 'right'; g.fillText(niceNum(v), L - 6, y);
+  }
+  (lim ? [[lim[0], COL.warn, 'warning'], [lim[1], COL.alarm, 'alarm']] : []).forEach(([v, c, t]) => {
+    const y = Y(v); g.strokeStyle = c; g.lineWidth = 1.25; g.setLineDash([6,4]);
+    g.beginPath(); g.moveTo(L, y); g.lineTo(L + pw, y); g.stroke(); g.setLineDash([]);
+    g.fillStyle = c; g.textAlign = 'left'; g.textBaseline = 'bottom'; g.fillText(t, L + 4, y - 2); g.textBaseline = 'middle';
+  });
+  g.fillStyle = COL.ink3; g.textBaseline = 'alphabetic'; g.textAlign = 'left'; g.fillText('−9 s', L, h - 3);
+  g.textAlign = 'right'; g.fillText('now', L + pw, h - 3);
+  if (data.length < 2) return;
+  const off = CFG.windowSize - data.length;
+  g.strokeStyle = COL.trace; g.lineWidth = 1.75; g.lineJoin = 'round'; g.beginPath();
+  data.forEach((v, i) => i ? g.lineTo(X(i + off), Y(v)) : g.moveTo(X(i + off), Y(v))); g.stroke();
+  const lv = data[data.length - 1], z = zoneOf(lv, lim);
+  g.fillStyle = z === 'fault' ? COL.alarm : z === 'warning' ? COL.warn : COL.trace;
+  g.beginPath(); g.arc(X(CFG.windowSize - 1), Y(lv), 3.5, 0, Math.PI * 2); g.fill();
+}
+
+function drawSpectrum(d){
+  const { g, w, h } = fit($('specChart'));
+  const L = 52, R = 10, T = 20, B = 22, pw = w - L - R, ph = h - T - B, maxF = CFG.spectrumMaxHz;
+  const X = f => L + f / maxF * pw;
+  const ymax = Math.max(0.05, ...S.peaks) * 1.25, Y = a => T + ph - a / ymax * ph;
+  const [b0, b1] = CFG.bearingBand;
+  g.fillStyle = COL.band; g.fillRect(X(b0), T, X(b1) - X(b0), ph);
+  g.font = CANVAS_FONT; g.fillStyle = COL.ink3; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText('bearing defect band', X(b0) + 6, T + 4);
+  g.textBaseline = 'alphabetic';
+  for (let f = 0; f <= maxF; f += 50){
+    g.strokeStyle = COL.rule; g.lineWidth = 1; g.beginPath(); g.moveTo(X(f), T); g.lineTo(X(f), T + ph); g.stroke();
+    g.fillStyle = COL.ink3; g.textAlign = f === 0 ? 'left' : 'center'; g.fillText(f === 0 ? '0 Hz' : String(f), X(f), h - 5);
+  }
+  g.textAlign = 'right'; g.textBaseline = 'middle'; g.fillText(niceNum(ymax) + ' g', L - 6, T); g.fillText('0', L - 6, T + ph);
+  g.strokeStyle = COL.ink3; g.beginPath(); g.moveTo(L, T + ph); g.lineTo(L + pw, T + ph); g.stroke();
+  if (!d) return;
+  const hz = (d.rpm || 0) / 60;
+  [[hz, '1×'], [hz * 2, '2×']].forEach(([f, t]) => {
+    if (f <= 0 || f > maxF) return;
+    g.strokeStyle = COL.ink2; g.lineWidth = 1; g.setLineDash([3,3]); g.beginPath(); g.moveTo(X(f), T); g.lineTo(X(f), T + ph); g.stroke(); g.setLineDash([]);
+    g.fillStyle = COL.ink; g.textAlign = 'center'; g.textBaseline = 'bottom'; g.font = '600 12px Barlow, Bahnschrift, sans-serif'; g.fillText(t, X(f), T - 3); g.font = CANVAS_FONT;
+  });
+  const col = S.status === 'fault' ? COL.alarm : S.status === 'warning' ? COL.warn : COL.trace;
+  const spec = Array.isArray(d.spectrum) ? d.spectrum.map(p => Array.isArray(p) ? { f:p[0], a:p[1] } : { f:p.hz ?? p.f, a:p.amp ?? p.a }) : null;
+  if (spec && spec.length > 1){
+    g.strokeStyle = col; g.lineWidth = 1.5; g.beginPath();
+    spec.forEach((p, i) => { const x = X(Math.min(p.f, maxF)), y = Y(Math.min(p.a, ymax)); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke();
+  } else if (d.features && d.features.fft_peak_hz != null){
+    const f = d.features.fft_peak_hz, a = d.features.fft_peak_amp ?? 0;
+    g.strokeStyle = col; g.lineWidth = 3; g.beginPath(); g.moveTo(X(f), T + ph); g.lineTo(X(f), Y(a)); g.stroke();
+    g.fillStyle = col; g.beginPath(); g.arc(X(f), Y(a), 4, 0, Math.PI * 2); g.fill();
+  }
+}
+function drawAll(){ drawTrend('rmsChart','rms'); drawTrend('kurChart','kurtosis'); drawTrend('curChart','current'); drawSpectrum(S.d); }
+
+/* ---------- header, alarm, health ---------- */
+const STATE_WORD = { healthy:'Running normally', warning:'Warning', fault:'Alarm' };
+
+function onStatusChange(prev, now){
+  if (now === 'healthy'){ S.alarmSince = null; S.acked = false; return; }
+  if (prev === 'healthy' || prev == null){ S.alarmSince = Date.now(); S.acked = false; }
+  else if (prev === 'warning' && now === 'fault'){ S.acked = false; } // escalation needs a fresh acknowledgement
+}
+
+function renderAlarm(d){
+  const box = $('alarm'), st = S.status;
+  if (st === 'healthy' || !st){ box.hidden = true; return; }
+  box.hidden = false;
+  box.className = 'alarm ' + st + (S.acked ? '' : ' unack');
+  const fault = d.ml && d.ml.rf_fault ? d.ml.rf_fault : 'abnormal behaviour';
+  $('alarmTitle').textContent = (st === 'fault' ? 'Alarm: ' : 'Warning: ') + fault;
+  $('alarmText').textContent = d.diagnosis || '';
+  $('alarmAction').textContent = d.action_taken
+    ? `Speed limited to ${CFG.speedByLevel[d.action_taken.level] ?? '—'}%. Reason: ${d.action_taken.reason || 'protect the machine'}`
+    : 'No automatic action taken';
+  $('ackBtn').hidden = S.acked;
+  $('ackedTxt').hidden = !S.acked;
+  if (S.acked) $('ackedTxt').textContent = 'Acknowledged ' + S.ackedAt.toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' });
+  updateAge();
+}
+function updateAge(){
+  if (!S.alarmSince) return;
+  const s = Math.floor((Date.now() - S.alarmSince) / 1000);
+  $('alarmAge').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+}
+
+function buildScale(){
+  const { warn, alarm } = CFG.health;
+  $('zA').style.width = alarm + '%'; $('zW').style.width = (warn - alarm) + '%'; $('zO').style.width = (100 - warn) + '%';
+  $('ticks').innerHTML = `<span style="left:0">0</span><span style="left:${alarm}%">${alarm}</span><span style="left:${warn}%">${warn}</span><span style="left:100%">100</span>`;
+}
+
+function renderHealth(d){
+  const hv = Math.max(0, Math.min(100, d.health ?? 0));
+  const z = hv < CFG.health.alarm ? 'fault' : hv < CFG.health.warn ? 'warning' : '';
+  const el = $('healthNum'); el.textContent = Math.round(hv); el.className = z;
+  $('marker').style.left = hv + '%';
+  $('healthNote').textContent = z === 'fault' ? 'Below the alarm limit. Keep the speed limit until the work order is closed.'
+    : z === 'warning' ? 'Below the warning limit. The trend is being watched under reduced load.'
+    : 'Inside the normal band. No action needed.';
+}
+
+/* ---------- drawing ---------- */
+function renderDrawing(d){
+  const f = d.features || {}, L = CFG.limits;
+  const setVal = (id, text, cls) => { const e = $(id); e.textContent = text; e.setAttribute('class', e.getAttribute('class').split(' ')[0] + (cls ? ' ' + cls : '')); };
+  setVal('cvCur', fmt(d.current_a, 2) + ' A', zoneOf(d.current_a, limitsFor('current')));
+  setVal('cvTemp', d.temp_c != null ? fmt(d.temp_c, 1) + ' °C' : 'no temperature', '');
+  setVal('cvRms', fmt(f.rms, 3) + ' g rms', zoneOf(f.rms, limitsFor('rms')));
+  setVal('cvKur', 'kurtosis ' + fmt(f.kurtosis, 2), zoneOf(f.kurtosis, limitsFor('kurtosis')));
+  setVal('cvRpm', Math.round(d.rpm || 0).toLocaleString() + ' rpm', '');
+  const nodes = d.kg_path || [];
+  let comps = nodes.filter(id => /^(comp|sensor):/.test(id)).flatMap(partsFor);
+  if (!comps.length) comps = nodes.filter(id => id.startsWith('fault:')).flatMap(partsFor);
+  const cls = S.status === 'fault' ? 'hot' : 'hotwarn';
+  document.querySelectorAll('#drawing [data-node]').forEach(e => {
+    const on = comps.includes(e.dataset.node) && S.status !== 'healthy';
+    e.classList.toggle('hot', on && cls === 'hot'); e.classList.toggle('hotwarn', on && cls === 'hotwarn');
+  });
+}
+
+/* ---------- diagnosis & ML ---------- */
+function labelFor(id, d){ const map = (d && d.kg_labels) || {}; return cap(map[id] || FALLBACK_LABELS[id] || (id.split(':')[1] || id).replace(/_/g, ' ')); }
+
+function renderDiag(d){
+  const ml = d.ml || {}, faultNode = (d.kg_path || []).find(id => id.startsWith('fault:'));
+  $('diagTitle').textContent = S.status === 'healthy' ? 'No fault detected' : faultNode ? labelFor(faultNode, d) : cap(ml.rf_fault || 'Abnormal behaviour');
+  $('diagText').textContent = d.diagnosis || '';
+  const ft = $('faultType'); ft.textContent = cap(ml.rf_fault || '—'); ft.className = S.status === 'healthy' ? '' : S.status;
+  $('rfConf').textContent = ml.rf_conf != null ? Math.round(ml.rf_conf * 100) + '%' : '—';
+  const lim = d.action_taken ? (CFG.speedByLevel[d.action_taken.level] ?? '—') + '% of rated' : 'None, full speed';
+  const lt = $('limitTxt'); lt.textContent = lim; lt.className = d.action_taken ? S.status : '';
+  $('limitTop').textContent = d.action_taken ? (CFG.speedByLevel[d.action_taken.level] ?? '—') + '%' : 'None';
+  const sy = Object.entries(ml.symptoms || {});
+  $('symptoms').innerHTML = sy.length
+    ? sy.sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="sym"><span>${esc(k.includes(':') ? labelFor(k, d) : cap(k))}</span><div class="track"><div class="fill" style="width:${Math.round(v * 100)}%"></div></div><span class="pct">${Math.round(v * 100)}%</span></div>`).join('')
+    : '<p class="muted">No feature is outside its baseline.</p>';
+}
+
+function renderKG(d){
+  const ids = (S.status === 'healthy') ? [] : (d.kg_path || []);
+  const key = ids.join('|') + S.status;
+  $('pathConf').textContent = ids.length && d.ml && d.ml.rf_conf != null ? 'confidence ' + Math.round(d.ml.rf_conf * 100) + '%' : '';
+  if (key === S.kgKey) return; S.kgKey = key;
+  if (!ids.length){
+    $('kgPath').innerHTML = '<li><p class="muted">Nothing to explain. Every feature is inside its learned baseline.</p></li>';
+    $('kgFoot').textContent = '';
+    return;
+  }
+  const arrow = '<svg width="18" height="12" viewBox="0 0 18 12" aria-hidden="true"><path d="M0 6h15M10 1l6 5-6 5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
+  $('kgPath').innerHTML = ids.map((id, i) => {
+    const t = id.split(':')[0], cls = t === 'fault' ? 'fault' : t === 'act' ? 'action' : '';
+    return `<li>${i ? `<span class="arrow">${arrow}</span>` : ''}<div class="step ${cls}"><small>${TYPE[t] || cap(t)}</small><span>${esc(labelFor(id, d))}</span></div></li>`;
+  }).join('');
+  $('kgFoot').textContent = 'Each step is a link in the rig\'s knowledge graph, so the path can be checked by hand.';
+}
+
+/* ---------- work order ---------- */
+function renderWO(d){
+  if (d.action_taken && (!S.wo || S.wo.state === 'Closed')){
+    const acts = (d.kg_path || []).filter(id => id.startsWith('act:') && id !== 'act:derate').map(id => labelFor(id, d));
+    S.wo = { id:'WO-' + String(Math.floor(d.ts || Date.now() / 1000)).slice(-6), fault:cap(d.ml?.rf_fault || 'Abnormal behaviour'),
+      opened:new Date(), level:d.action_taken.level, state:'Open',
+      checks:[...acts, 'Verify lubrication state', 'Record a follow-up spectrum after the fix'], done:new Set() };
+  }
+  if (S.wo && S.wo.state === 'Open' && d.action_taken) S.wo.level = Math.max(S.wo.level, d.action_taken.level);
+  if (!d.action_taken && S.wo && S.wo.state === 'Open'){ S.wo.state = 'Closed'; S.wo.closed = new Date(); }
+  const key = S.wo ? S.wo.id + S.wo.state + S.wo.level : '';
+  if (key === S.woKey) return; S.woKey = key;
+  const w = S.wo;
+  if (!w){ $('woBody').innerHTML = '<p class="muted">No open work order. One is raised automatically when the machine is speed-limited.</p>'; return; }
+  const t = x => x.toLocaleTimeString([], { hour:'2-digit', minute:'2-digit', second:'2-digit' });
+  $('woBody').innerHTML = `<div class="ticket">
+    <div class="top"><span class="id">${esc(w.id)}</span><span class="badge ${w.state === 'Closed' ? 'closed' : ''}">${w.state}</span></div>
+    <h3>${esc(w.fault)}</h3>
+    <dl class="kv"><dt>Priority</dt><dd>${w.level >= 2 ? 'High' : 'Medium'}</dd><dt>Opened</dt><dd class="num">${t(w.opened)}</dd>${w.closed ? `<dt>Closed</dt><dd class="num">${t(w.closed)}</dd>` : ''}</dl>
+    <ul class="checks">${w.checks.map((c, i) => `<li><label><input type="checkbox" data-i="${i}" ${w.done.has(i) ? 'checked' : ''}><span>${esc(c)}</span></label></li>`).join('')}</ul>
+  </div>`;
+}
+$('woBody').addEventListener('change', e => { if (e.target.matches('input[type=checkbox]') && S.wo){ const i = +e.target.dataset.i; e.target.checked ? S.wo.done.add(i) : S.wo.done.delete(i); } });
+
+/* ---------- main render ---------- */
+function push(key, v){ if (v == null || isNaN(v)) return; const s = S.series[key]; s.push(v); if (s.length > CFG.windowSize) s.shift(); }
+
+function render(raw){
+  const d = normalize(raw);
+  S.d = d; S.packets++; S.lastRecv = Date.now();
+  const st = d.status || 'healthy';
+  if (st !== S.status) onStatusChange(S.status, st);
+  S.status = st; S.rpm = d.rpm || 0;
+  document.body.classList.remove('stale');
+
+  const stEl = $('state'); stEl.textContent = STATE_WORD[st] || cap(st); stEl.className = 'state ' + (st === 'healthy' ? '' : st);
+  $('lastPacket').textContent = d.ts ? new Date(d.ts * 1000).toLocaleTimeString() : new Date().toLocaleTimeString();
+  $('src').textContent = cap(d.source || 'unknown');
+  $('samples').textContent = S.packets.toLocaleString();
+  if (d.uptime != null){ const u = d.uptime; $('uptime').textContent = `${Math.floor(u / 3600)}:${String(Math.floor(u / 60) % 60).padStart(2, '0')}:${String(u % 60).padStart(2, '0')}`; }
+
+  const f = d.features || {};
+  push('rms', f.rms); push('kurtosis', f.kurtosis); push('current', d.current_a);
+  learn('rms', f.rms); learn('kurtosis', f.kurtosis); learn('current', d.current_a);
+  if (f.fft_peak_amp != null){ S.peaks.push(f.fft_peak_amp); if (S.peaks.length > CFG.windowSize) S.peaks.shift(); }
+  const setReading = (id, v, dec, unit, key) => { const e = $(id); e.textContent = fmt(v, dec) + (unit ? ' ' + unit : ''); e.className = 'live-value ' + zoneOf(v, limitsFor(key)); };
+  setReading('rmsValue', f.rms, 3, 'g', 'rms'); setReading('kurValue', f.kurtosis, 2, '', 'kurtosis'); setReading('curValue', d.current_a, 2, 'A', 'current');
+  $('peakValue').textContent = f.fft_peak_hz != null ? 'Peak ' + fmt(f.fft_peak_hz, 1) + ' Hz' : '—';
+  $('oneX').textContent = fmt(S.rpm / 60, 1) + ' Hz'; $('twoX').textContent = fmt(S.rpm / 30, 1) + ' Hz';
+
+  drawAll();
+  renderHealth(d); renderDrawing(d); renderDiag(d); renderKG(d); renderWO(d); renderAlarm(d);
+}
+
+/* ---------- incidents ---------- */
+async function loadIncidents(){
+  try {
+    const j = await fetch('/incidents', { cache:'no-store' }).then(r => r.json());
+    const rows = (Array.isArray(j) ? j : (j.incidents ?? j.items ?? j.data ?? [])).map(x => {
+      const st = x.started ?? x.started_at ?? x.opened_at ?? x.start_ts ?? x.created_at ?? x.ts;
+      const closed = x.closed_at ?? x.ended_at ?? x.end_ts ?? null;
+      const sev = x.severity ?? x.level;
+      return { fault: x.fault ?? x.fault_label ?? x.label ?? x.diagnosis ?? x.title ?? 'Incident',
+        started: typeof st === 'number' ? (st > 1e12 ? st / 1000 : st) : Date.parse(st) / 1000,
+        status: String(x.status ?? (closed ? 'closed' : 'open')).toLowerCase(),
+        severity: sev == null ? 'fault' : (normStatus(sev) === 'healthy' ? 'info' : normStatus(sev)) };
+    });
+    $('incCount').textContent = rows.filter(r => r.status === 'open').length + ' open, ' + rows.length + ' total';
+    $('incBody').innerHTML = rows.length ? rows.sort((a, b) => b.started - a.started).map(x => {
+      const dt = new Date(x.started * 1000), sev = x.severity || 'info';
+      return `<tr><td class="t">${dt.toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' })}</td><td>${esc(x.fault)}</td><td><span class="sev ${esc(sev)}"><i></i>${esc(sev === 'fault' ? 'Alarm' : cap(sev))}</span></td><td>${x.status === 'open' ? '<b>Open</b>' : 'Closed'}</td></tr>`;
+    }).join('') : '<tr><td colspan="4" class="muted">No incidents recorded.</td></tr>';
+  } catch {
+    $('incBody').innerHTML = '<tr><td colspan="4" class="muted">Could not load /incidents. Check that the server is running.</td></tr>';
+  }
+}
+
+/* ---------- ask the machine ---------- */
+function localAnswer(q){
+  const d = S.d; if (!d) return 'No data has arrived yet. Check that the gateway is connected.';
+  const t = q.toLowerCase(), f = d.features || {}, ml = d.ml || {};
+  const acts = (d.kg_path || []).filter(id => id.startsWith('act:') && id !== 'act:derate').map(id => labelFor(id, d).toLowerCase());
+  const syms = Object.entries(ml.symptoms || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${(k.includes(':') ? labelFor(k, d) : k).toLowerCase()} (${Math.round(v * 100)}%)`);
+  if (/derat|speed|limit|slow/.test(t))
+    return d.action_taken ? `Speed is limited to ${CFG.speedByLevel[d.action_taken.level]}% of rated because of ${ml.rf_fault}. Reason: ${d.action_taken.reason}. The limit lifts once the features are back inside their baseline.`
+      : 'There is no speed limit. The machine is running at full rated speed.';
+  if (/check|inspect|fix|do\b|action|repair/.test(t))
+    return S.status === 'healthy' ? 'Nothing needs checking right now. Keep watching the trends.' : `Check in this order: ${[...acts, 'verify lubrication state', 'record a follow-up spectrum'].join(', ')}.`;
+  if (/why|cause|wrong|fault|alarm/.test(t))
+    return S.status === 'healthy' ? 'Nothing is wrong. Every feature is inside its learned baseline.'
+      : `${d.diagnosis} The classifier reports ${ml.rf_fault} at ${Math.round((ml.rf_conf || 0) * 100)}% confidence${syms.length ? ', driven by ' + syms.join(', ') : ''}.`;
+  return `Health is ${d.health} of 100 at ${Math.round(S.rpm).toLocaleString()} rpm. Vibration ${fmt(f.rms, 3)} g rms, kurtosis ${fmt(f.kurtosis, 2)}, current ${fmt(d.current_a, 2)} A. State: ${(STATE_WORD[S.status] || S.status).toLowerCase()}.`;
+}
+async function ask(q){
+  const log = $('chatlog');
+  log.insertAdjacentHTML('beforeend', `<div class="msg me">${esc(q)}</div>`);
+  const pending = document.createElement('div'); pending.className = 'msg sys'; pending.textContent = 'Checking live data…'; log.appendChild(pending); log.scrollTop = log.scrollHeight;
+  let answer = null;
+  try {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 6000);
+    const r = await fetch(CFG.askEndpoint, { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ question:q, state:S.d }), signal:ctl.signal });
+    clearTimeout(timer);
+    if (r.ok){ const j = await r.json(); answer = j.answer || null; }
+  } catch {}
+  pending.className = 'msg'; pending.textContent = answer || localAnswer(q); log.scrollTop = log.scrollHeight;
+}
+$('askForm').addEventListener('submit', e => { e.preventDefault(); const i = $('chatin'), q = i.value.trim(); if (!q) return; i.value = ''; ask(q); });
+$('suggest').addEventListener('click', e => { if (e.target.tagName === 'BUTTON') ask(e.target.textContent); });
+
+/* ---------- controls ---------- */
+$('ackBtn').addEventListener('click', () => { S.acked = true; S.ackedAt = new Date(); if (S.d) renderAlarm(S.d); });
+$('resetBtn').addEventListener('click', () => { S.series.rms.length = S.series.kurtosis.length = S.series.current.length = 0; S.peaks.length = 0; drawAll(); });
+
+/* ---------- connection ---------- */
+function setLink(state, text){ $('link').className = 'link ' + state; $('linkTxt').textContent = text; }
+function connect(){
+  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  ws.onopen = () => setLink('live', 'Live');
+  ws.onmessage = e => { try { render(JSON.parse(e.data)); } catch (err) { console.error('Bad message', err); } };
+  ws.onclose = () => { setLink('down', 'Reconnecting'); setTimeout(connect, 1500); };
+  ws.onerror = () => ws.close();
+}
+setInterval(() => {
+  updateAge();
+  if (S.lastRecv && Date.now() - S.lastRecv > 2000){
+    document.body.classList.add('stale');
+    setLink('down', 'No data for ' + Math.round((Date.now() - S.lastRecv) / 1000) + ' s');
+  }
+}, 1000);
+
+/* ---------- motion: shaft and disc follow rpm, slowed for display ---------- */
+let angle = 0, dash = 0, lastT = performance.now();
+function frame(t){
+  const dt = Math.min(0.1, (t - lastT) / 1000); lastT = t;
+  $('dirArrow').style.opacity = S.rpm > 0 ? 1 : 0.25;
+  if (!reduceMotion && S.rpm > 0){
+    const revPerSec = S.rpm / CFG.ratedRpm * 1.2;
+    angle = (angle + revPerSec * 360 * dt) % 360; dash = (dash - revPerSec * 160 * dt) % 1000;
+    $('endview').setAttribute('transform', `rotate(${angle.toFixed(1)} 718 184)`);
+    $('spin').style.strokeDashoffset = dash.toFixed(2);
+    $('fan').style.strokeDashoffset = dash.toFixed(2);
+    $('rig').setAttribute('transform', S.status === 'fault' ? `translate(0 ${(Math.sin(t / 22) * 0.9).toFixed(2)})` : '');
+  }
+  requestAnimationFrame(frame);
+}
+
+buildScale();
+limitText();
+$('bandTxt').textContent = CFG.bearingBand[0] + '–' + CFG.bearingBand[1] + ' Hz';
+drawAll();
+window.addEventListener('resize', drawAll);
+connect(); loadIncidents(); setInterval(loadIncidents, 10000); requestAnimationFrame(frame);
+</script>
+</body>
+</html>

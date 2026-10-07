@@ -1,0 +1,111 @@
+# Knowledge graph draft v1 — the rig's four faults (Person 2 owns this file)
+ml_labels:
+  ir_fault: bearing_defect
+  ball_fault: bearing_defect
+  or_fault: bearing_defect
+  bearing: bearing_defect
+  imbalance: imbalance
+  looseness: looseness
+  overload: overload
+
+nodes:
+  - {id: "M1", type: Machine, label: "Rotating rig M1"}
+  - {id: "comp:motor", type: Component, label: "Drive motor"}
+  - {id: "comp:coupler", type: Component, label: "Flexible coupler"}
+  - {id: "comp:shaft", type: Component, label: "Shaft + disc"}
+  - {id: "comp:bearing_de", type: Component, label: "Drive-end 608 bearing"}
+  - {id: "comp:bearing_nde", type: Component, label: "Non-drive-end 608 bearing"}
+  - {id: "comp:base", type: Component, label: "Base plate / mounts"}
+  - {id: "sens:mpu", type: Sensor, label: "MPU6050 vibration"}
+  - {id: "sens:ina", type: Sensor, label: "INA219 current"}
+  - {id: "sens:ds18", type: Sensor, label: "DS18B20 temperature"}
+  - {id: "sens:ir", type: Sensor, label: "IR RPM sensor"}
+  - {id: "feat:rms", type: Feature, label: "RMS"}
+  - {id: "feat:peak", type: Feature, label: "Peak"}
+  - {id: "feat:crest", type: Feature, label: "Crest factor"}
+  - {id: "feat:kurtosis", type: Feature, label: "Kurtosis"}
+  - {id: "feat:fft_peak_hz", type: Feature, label: "Dominant frequency"}
+  - {id: "feat:current_a", type: Feature, label: "Motor current"}
+  - {id: "feat:temp_c", type: Feature, label: "Temperature"}
+  - {id: "sym:rms_up", type: Symptom, label: "RMS above baseline"}
+  - {id: "sym:crest_up", type: Symptom, label: "Crest factor elevated"}
+  - {id: "sym:kurtosis_up", type: Symptom, label: "Kurtosis elevated (impacting)"}
+  - {id: "sym:peak_1x", type: Symptom, label: "Dominant peak at 1x RPM"}
+  - {id: "sym:peak_2x", type: Symptom, label: "Dominant peak at 2x RPM"}
+  - {id: "sym:peak_bearing_band", type: Symptom, label: "Peak in bearing-frequency band"}
+  - {id: "sym:current_up", type: Symptom, label: "Current above expected"}
+  - {id: "sym:temp_up", type: Symptom, label: "Temperature rising"}
+  - {id: "sym:rpm_down", type: Symptom, label: "RPM sagging under load"}
+  - {id: "fault:imbalance", type: FaultMode, label: "Disc imbalance", severity: medium}
+  - {id: "fault:looseness", type: FaultMode, label: "Mechanical looseness", severity: medium}
+  - {id: "fault:bearing_defect", type: FaultMode, label: "Bearing defect", severity: high}
+  - {id: "fault:overload", type: FaultMode, label: "Motor overload", severity: high}
+  - {id: "act:remove_bolt", type: Action, label: "Remove/reseat imbalance bolt, rebalance disc"}
+  - {id: "act:torque_bolts", type: Action, label: "Torque base and bearing-block bolts"}
+  - {id: "act:replace_bearing", type: Action, label: "Replace drive-end bearing"}
+  - {id: "act:reduce_load", type: Action, label: "Ease friction pad, reduce PWM"}
+  - {id: "act:check_alignment", type: Action, label: "Check coupler alignment"}
+  - {id: "cause:mass_added", type: Cause, label: "Added imbalance bolt"}
+  - {id: "cause:loose_mount", type: Cause, label: "Loose mounting bolts"}
+  - {id: "cause:spall", type: Cause, label: "Race spall / contamination / dry bearing"}
+  - {id: "cause:excess_friction", type: Cause, label: "Excess friction load on motor"}
+  - {id: "cons:wear", type: Consequence, label: "Accelerated bearing wear"}
+  - {id: "cons:seizure", type: Consequence, label: "Bearing seizure"}
+  - {id: "cons:windings", type: Consequence, label: "Thermal damage to motor windings"}
+
+edges:
+  - ["sens:mpu", monitors, "M1"]
+  - ["sens:ina", monitors, "M1"]
+  - ["sens:ds18", monitors, "M1"]
+  - ["sens:ir", monitors, "M1"]
+  - ["sens:mpu", produces, "feat:rms"]
+  - ["sens:mpu", produces, "feat:peak"]
+  - ["sens:mpu", produces, "feat:crest"]
+  - ["sens:mpu", produces, "feat:kurtosis"]
+  - ["sens:mpu", produces, "feat:fft_peak_hz"]
+  - ["sens:ina", produces, "feat:current_a"]
+  - ["sens:ds18", produces, "feat:temp_c"]
+  - ["feat:rms", reveals, "sym:rms_up"]
+  - ["feat:peak", reveals, "sym:rms_up"]
+  - ["feat:crest", reveals, "sym:crest_up"]
+  - ["feat:kurtosis", reveals, "sym:kurtosis_up"]
+  - ["feat:fft_peak_hz", reveals, "sym:peak_1x"]
+  - ["feat:fft_peak_hz", reveals, "sym:peak_2x"]
+  - ["feat:fft_peak_hz", reveals, "sym:peak_bearing_band"]
+  - ["feat:current_a", reveals, "sym:current_up"]
+  - ["feat:temp_c", reveals, "sym:temp_up"]
+  - ["sens:ir", reveals, "sym:rpm_down"]
+  - ["sym:rms_up", indicates, "fault:imbalance"]
+  - ["sym:peak_1x", indicates, "fault:imbalance"]
+  - ["sym:rms_up", indicates, "fault:looseness"]
+  - ["sym:crest_up", indicates, "fault:looseness"]
+  - ["sym:peak_2x", indicates, "fault:looseness"]
+  - ["sym:kurtosis_up", indicates, "fault:bearing_defect"]
+  - ["sym:crest_up", indicates, "fault:bearing_defect"]
+  - ["sym:peak_bearing_band", indicates, "fault:bearing_defect"]
+  - ["sym:current_up", indicates, "fault:overload"]
+  - ["sym:temp_up", indicates, "fault:overload"]
+  - ["sym:rpm_down", indicates, "fault:overload"]
+  - ["fault:imbalance", affects, "comp:shaft"]
+  - ["fault:imbalance", caused_by, "cause:mass_added"]
+  - ["fault:imbalance", fixed_by, "act:remove_bolt"]
+  - ["fault:imbalance", can_lead_to, "cons:wear"]
+  - ["fault:looseness", affects, "comp:base"]
+  - ["fault:looseness", caused_by, "cause:loose_mount"]
+  - ["fault:looseness", fixed_by, "act:torque_bolts"]
+  - ["fault:looseness", can_lead_to, "cons:wear"]
+  - ["fault:bearing_defect", affects, "comp:bearing_de"]
+  - ["fault:bearing_defect", caused_by, "cause:spall"]
+  - ["fault:bearing_defect", fixed_by, "act:replace_bearing"]
+  - ["fault:bearing_defect", can_lead_to, "cons:seizure"]
+  - ["fault:overload", affects, "comp:motor"]
+  - ["fault:overload", caused_by, "cause:excess_friction"]
+  - ["fault:overload", fixed_by, "act:reduce_load"]
+  - ["fault:overload", fixed_by, "act:check_alignment"]
+  - ["fault:overload", can_lead_to, "cons:windings"]
+  - ["comp:motor", part_of, "M1"]
+  - ["comp:coupler", part_of, "M1"]
+  - ["comp:shaft", part_of, "M1"]
+  - ["comp:bearing_de", part_of, "M1"]
+  - ["comp:bearing_nde", part_of, "M1"]
+  - ["comp:base", part_of, "M1"]
