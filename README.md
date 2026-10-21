@@ -1,136 +1,148 @@
-# 🤖 DevMind — Multi-Agent Coding Assistant
+# dtwin: Digital Twin Machine Health Monitor
 
-> *Build Smarter. Code Faster. Debug Autonomously.*
+Our Infosys hackathon entry. A digital twin that watches a rotating machine, works out what is wrong, explains why, and protects the machine. It runs on the Arduino UNO Q plus a laptop.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Track: Coding Agents](https://img.shields.io/badge/Track-Coding%20Agents-blue)](https://hackathon.ecellramaiah.in)
-[![Hackathon: HACK'A'WAR](https://img.shields.io/badge/Hackathon-HACK'A'WAR%202025-red)](https://hackathon.ecellramaiah.in)
+> Our twin knows what the machine should be doing, notices when it isn't, explains why, and protects itself.
 
----
-
-## 🚀 What is DevMind?
-
-DevMind is a **multi-agent AI system** that takes your idea described in plain English and turns it into a working, tested, and debugged codebase — autonomously.
-
-No more context switching between docs, Stack Overflow, and your IDE. Just describe what you want to build, and DevMind handles the rest.
-
----
-
-## ⚡ How it Works
+## How it works
 
 ```
-User Input (Plain English)
-        ↓
-  🧠 Planner Agent       →  Breaks task into architecture, file structure, subtasks
-        ↓
-  💻 Coder Agent         →  Writes clean, modular code per subtask
-        ↓
-  🐛 Debugger Agent      →  Runs tests, finds errors, patches or loops back to Coder
-        ↓
-  ✅ Final Output        →  Working, runnable codebase + design explanation
+Machine (live sensors, CWRU replay, or fake_machine.py)
+   │  vibration, current, temperature, rpm
+   ▼
+UNO Q MCU ── features (RMS, peak, kurtosis, FFT peak) + rule-based safety derate
+   │  POST /ingest  (about 10 messages per second)
+   ▼
+Backend (FastAPI, runs in WSL)
+   ├── ML: health score, Isolation Forest (anomaly), Random Forest (fault type)
+   ├── Knowledge graph: symptoms → fault → component → action
+   ├── LLM (Ollama, planned): answers questions, writes work orders
+   └── SQLite log + WebSocket broadcast
+   │  WS /ws
+   ▼
+Dashboard (browser): live drawing of the rig, alarms, trends, reasoning chain, work order
 ```
 
-Unlike simple LLM chains, DevMind has:
-- **Role-specialized agents** with distinct prompting strategies
-- **Shared context layer** — agents share memory, task queue, and code state
-- **Real feedback loop** — Debugger can route failing code back to Coder Agent
-- **Orchestrator** — coordinates the full pipeline end-to-end
+The AI never controls the motor. Slowing the machine down is rule-based and lives on the MCU. The knowledge graph decides the diagnosis, and the LLM only explains it.
 
----
+## Folder layout
 
-## 🏗️ Architecture
+| Path | What it is |
+|---|---|
+| `scripts/download_cwru.py` | Downloads the CWRU bearing dataset |
+| `scripts/extract_features.py` | Turns raw vibration into features (`data/processed/features.csv`) |
+| `scripts/train_models.py` | Trains the scaler, Random Forest and Isolation Forest into `models/` |
+| `scripts/ws_test.py` | Prints the live WebSocket stream in the terminal |
+| `backend/main.py` | FastAPI app: API routes and serves the dashboard |
+| `backend/pipeline.py` | Health score, anomaly detection, KG wiring, derate decision |
+| `backend/kg_engine.py` | Knowledge graph reasoning |
+| `backend/db.py` | SQLite tables for telemetry and incidents |
+| `backend/fake_machine.py` | Simulated machine with 4 fault types, for testing without hardware |
+| `kg/kg.yaml` | The knowledge graph (43 nodes, 55 edges) |
+| `dashboard/index.html` | The dashboard (single file, no build step) |
 
-```
-┌─────────────────────────────────────────────────────┐
-│                   DevMind System                    │
-│                                                     │
-│  ┌─────────────┐   ┌─────────────┐   ┌───────────┐ │
-│  │   Planner   │──▶│    Coder    │──▶│  Debugger │ │
-│  │    Agent    │   │    Agent    │   │   Agent   │ │
-│  └─────────────┘   └─────────────┘   └─────┬─────┘ │
-│                                             │       │
-│                          ◀──── re-route ───┘       │
-│                                                     │
-│  ┌─────────────────────────────────────────────┐   │
-│  │            Shared Context Layer             │   │
-│  │  Agent Memory | Task Queue | Code State     │   │
-│  │  Feedback Loop | Orchestrator               │   │
-│  └─────────────────────────────────────────────┘   │
-└─────────────────────────────────────────────────────┘
-```
+`data/raw`, `models/` and `*.db` are not in git. You create them with the setup steps below.
 
----
+## Setup (once)
 
-## 🛠️ Tech Stack
+Needs Python 3.12. On Windows, use WSL Ubuntu.
 
-| Layer | Technology |
-|-------|-----------|
-| LLM | Claude API / GPT-4o |
-| Agent Framework | LangGraph / CrewAI |
-| Memory | Redis (short-term) + FAISS (semantic) |
-| Code Execution | Docker sandbox (isolated runtime) |
-| Backend | FastAPI + WebSocket (real-time streaming) |
-| Frontend | React + Monaco Editor |
+```bash
+git clone https://github.com/bhupalamjathin-svg/dtwin.git
+cd dtwin
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
 
----
-
-## 🎯 Demo — What DevMind Can Do
-
-**Input:**
-```
-Build me a REST API with CRUD endpoints for a todo app using SQLite
+python scripts/download_cwru.py
+python scripts/extract_features.py
+python scripts/train_models.py
 ```
 
-**DevMind does:**
-1. Planner outputs file structure, route plan, DB schema in ~3 seconds
-2. Coder writes `main.py`, `models.py`, `routes.py`, `requirements.txt`
-3. Debugger finds a missing foreign key constraint → auto-patches → re-runs → all tests pass
-4. Final output: complete runnable project + explanation of every design decision
+## Run it
 
----
+Use two terminals. In each one, first run `cd dtwin && source .venv/bin/activate`.
 
-## 📦 Project Structure
+```bash
+# Terminal 1: backend + dashboard
+rm -f data/dtwin.db
+uvicorn backend.main:app --reload --host 0.0.0.0 --port 8000 --no-access-log
 
-```
-DevMind/
-├── agents/
-│   ├── planner.py        # Planner Agent
-│   ├── coder.py          # Coder Agent
-│   └── debugger.py       # Debugger Agent
-├── core/
-│   ├── orchestrator.py   # Agent coordination
-│   ├── memory.py         # Shared context layer
-│   └── sandbox.py        # Docker code execution
-├── api/
-│   └── main.py           # FastAPI backend
-├── frontend/             # React UI
-├── requirements.txt
-└── README.md
+# Terminal 2: simulated machine (fault starts after 15 s)
+python backend/fake_machine.py --fault imbalance --after 15
 ```
 
----
+Open **http://localhost:8000/** in a browser. The machine runs healthy, then at about 15 seconds the alarm fires and the faulty part turns red.
 
-## 🌍 Use Cases
+Fault options: `bearing`, `imbalance`, `looseness`, `overload`.
 
-- 🎓 **Students** — Build projects faster without getting stuck
-- 🚀 **Startups** — Prototype MVPs without a full dev team
-- 🏗️ **Engineers** — Automate boilerplate across microservices
-- 🧪 **Researchers** — Generate experiment code from paper descriptions
+To reset everything, stop the backend and delete `data/dtwin.db`.
 
----
+## API
 
-## 👤 Author
+| Endpoint | Use | Who uses it |
+|---|---|---|
+| `POST /ingest` | Machine data comes in here | Person 1 (UNO Q / replay) |
+| `WS /ws` | Live stream of processed messages | Dashboard |
+| `GET /history?limit=200` | Recent telemetry | Dashboard |
+| `GET /incidents?limit=50` | Fault incident log | Dashboard |
+| `POST /ask` | Chat question, returns `{"answer": ...}` (planned) | Dashboard chat |
+| `GET /docs` | Interactive API docs | Everyone |
 
-**Sai Jathin Bhupalam**
-CSE AI & ML | Ramaiah Institute of Technology, Bengaluru
-[GitHub](https://github.com/bhupalamjathin-svg)
+## Message format
 
----
+Every message has this shape. Do not change it without agreeing as a team.
 
-## 🏆 Built For
+```json
+{
+  "machine_id": "M1",
+  "ts": 1727862000.12,
+  "source": "live",
+  "rpm": 2850,
+  "features": {"rms": 0.42, "peak": 1.3, "crest": 3.1, "kurtosis": 3.4, "fft_peak_hz": 47.5},
+  "current_a": 0.81,
+  "temp_c": 36.2,
+  "health": 92,
+  "status": "healthy",
+  "diagnosis": null,
+  "kg_path": [],
+  "action_taken": null
+}
+```
 
-**HACK'A'WAR 2025** — 24 Hour Hackathon
-E-Cell Ramaiah | Coding Agents Track
+- **Person 1** fills `source`, `rpm`, `features`, `current_a`, `temp_c`. `source` is `live` or `replay`.
+- **Person 2** fills `health`, `status`, `diagnosis`, `kg_path`, `action_taken`. The backend also adds `ml` and `kg_labels`; still to be signed off by the team.
+- **Person 3** renders all of it.
 
+Proposed derate command to the MCU (to confirm with Person 1): `{"cmd": "derate", "level": 1 or 2, "reason": "..."}`
 
+## Who owns what
 
+| Person | Area |
+|---|---|
+| Person 1 | Hardware and embedded: rig, sensors, MCU sketch, replay mode, safety derate, LED matrix |
+| Person 2 | AI: ML models, knowledge graph, LLM assistant, backend |
+| Person 3 | Dashboard, integration testing, slides and demo script |
+
+## Status
+
+**Working**
+- CWRU data, features and trained models
+- Knowledge graph with symptom-based fault scoring
+- Backend with all API routes and SQLite logging
+- Dashboard wired end to end: fake machine → ML → KG → alarm on screen
+
+**Next**
+- Check all 4 faults highlight the right part on the dashboard
+- LLM `/ask` route with Ollama (Qwen2.5-7B)
+- UNO Q setup in Arduino App Lab, then the MCU replay sketch sending to `/ingest`
+- Networking so the UNO Q and phones can reach the backend (WSL mirrored mode + firewall rule)
+- Live demo option: phone accelerometer on a table fan
+- Slides, screenshots and rehearsing the 5-minute demo
+
+## Common problems
+
+- **Dashboard says "Reconnecting":** the backend isn't running, or it crashed. Check Terminal 1 for errors.
+- **Port 8000 already in use:** another backend is still running. Close it or use `--port 8001`.
+- **Another device can't open the dashboard:** WSL needs mirrored networking and a firewall rule for port 8000, and the backend must run with `--host 0.0.0.0`.
+- **`ModuleNotFoundError`:** you forgot `source .venv/bin/activate`.
