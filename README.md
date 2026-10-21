@@ -16,7 +16,7 @@ UNO Q MCU ── features (RMS, peak, kurtosis, FFT peak) + rule-based safety de
 Backend (FastAPI, runs in WSL)
    ├── ML: health score, Isolation Forest (anomaly), Random Forest (fault type)
    ├── Knowledge graph: symptoms → fault → component → action
-   ├── LLM (Ollama, planned): answers questions, writes work orders
+   ├── LLM (local Qwen2.5 via Ollama): answers questions about the machine
    └── SQLite log + WebSocket broadcast
    │  WS /ws
    ▼
@@ -37,6 +37,7 @@ The AI never controls the motor. Slowing the machine down is rule-based and live
 | `backend/pipeline.py` | Health score, anomaly detection, KG wiring, derate decision |
 | `backend/kg_engine.py` | Knowledge graph reasoning |
 | `backend/db.py` | SQLite tables for telemetry and incidents |
+| `backend/llm.py` | LLM assistant: sends the live state to the local model and returns its answer |
 | `backend/fake_machine.py` | Simulated machine with 4 fault types, for testing without hardware |
 | `kg/kg.yaml` | The knowledge graph (43 nodes, 55 edges) |
 | `dashboard/index.html` | The dashboard (single file, no build step) |
@@ -72,11 +73,31 @@ uvicorn backend.main:app --reload --host 0.0.0.0 --port 8000 --no-access-log
 python backend/fake_machine.py --fault imbalance --after 15
 ```
 
-Open **http://localhost:8000/** in a browser. The machine runs healthy, then at about 15 seconds the alarm fires and the faulty part turns red.
+Open **http://localhost:8000/** in your normal browser (on Windows too, while the backend runs in WSL). The machine runs healthy, then at about 15 seconds the alarm fires and the faulty part turns red.
 
 Fault options: `bearing`, `imbalance`, `looseness`, `overload`.
 
 To reset everything, stop the backend and delete `data/dtwin.db`.
+
+## LLM assistant (optional)
+
+The "Ask the machine" chat uses a local model, so it works offline. Without it the chat still works with built-in answers.
+
+```bash
+curl -fsSL https://ollama.com/install.sh | sh
+ollama pull qwen2.5:7b-instruct          # about 4.7 GB
+```
+
+Check it at **http://localhost:8000/llm/status**: you want `"ollama": "up"` and `"model_ready": true`.
+
+On a laptop without a good GPU, use the small model:
+
+```bash
+ollama pull qwen2.5:3b
+DTWIN_LLM_MODEL=qwen2.5:3b uvicorn backend.main:app --reload --host 0.0.0.0 --port 8000 --no-access-log
+```
+
+The first answer takes 10 to 15 seconds while the model loads; after that it stays loaded for 30 minutes. The LLM only explains the knowledge graph's diagnosis. It never controls the machine.
 
 ## API
 
@@ -86,7 +107,8 @@ To reset everything, stop the backend and delete `data/dtwin.db`.
 | `WS /ws` | Live stream of processed messages | Dashboard |
 | `GET /history?limit=200` | Recent telemetry | Dashboard |
 | `GET /incidents?limit=50` | Fault incident log | Dashboard |
-| `POST /ask` | Chat question, returns `{"answer": ...}` (planned) | Dashboard chat |
+| `POST /ask` | Chat question `{"question", "state"}`, returns `{"answer": ...}` | Dashboard chat |
+| `GET /llm/status` | Is Ollama running and the model downloaded | Everyone |
 | `GET /docs` | Interactive API docs | Everyone |
 
 ## Message format
@@ -131,10 +153,11 @@ Proposed derate command to the MCU (to confirm with Person 1): `{"cmd": "derate"
 - Knowledge graph with symptom-based fault scoring
 - Backend with all API routes and SQLite logging
 - Dashboard wired end to end: fake machine → ML → KG → alarm on screen
+- LLM chat with a local Qwen2.5 model, grounded in live data
 
 **Next**
 - Check all 4 faults highlight the right part on the dashboard
-- LLM `/ask` route with Ollama (Qwen2.5-7B)
+- LLM-written work order when an alarm fires
 - UNO Q setup in Arduino App Lab, then the MCU replay sketch sending to `/ingest`
 - Networking so the UNO Q and phones can reach the backend (WSL mirrored mode + firewall rule)
 - Live demo option: phone accelerometer on a table fan
@@ -146,3 +169,4 @@ Proposed derate command to the MCU (to confirm with Person 1): `{"cmd": "derate"
 - **Port 8000 already in use:** another backend is still running. Close it or use `--port 8001`.
 - **Another device can't open the dashboard:** WSL needs mirrored networking and a firewall rule for port 8000, and the backend must run with `--host 0.0.0.0`.
 - **`ModuleNotFoundError`:** you forgot `source .venv/bin/activate`.
+- **Chat gives short canned answers:** the LLM isn't reachable. Open `/llm/status`; if it says `down`, run `ollama serve` in another terminal.
