@@ -784,7 +784,7 @@ async function ask(q){
   const pending = document.createElement('div'); pending.className = 'msg sys'; pending.textContent = 'Checking live data…'; log.appendChild(pending); log.scrollTop = log.scrollHeight;
   let answer = null;
   try {
-    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 6000);
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 20000);
     const r = await fetch(CFG.askEndpoint, { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ question:q, state:S.d }), signal:ctl.signal });
     clearTimeout(timer);
     if (r.ok){ const j = await r.json(); answer = j.answer || null; }

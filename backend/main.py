@@ -45,6 +45,30 @@ def history(limit: int = 200): return JSONResponse(db.recent(limit))
 @app.get("/incidents")
 def incidents(limit: int = 50): return JSONResponse(db.list_incidents(limit))
 
+# ---- LLM assistant ("Ask the machine") ----
+from pydantic import BaseModel
+from backend.llm import ask_llm, llm_status
+
+
+class AskIn(BaseModel):
+    question: str
+    state: dict | None = None
+
+
+@app.post("/ask")
+async def ask(body: AskIn):
+    try:
+        return {"answer": await ask_llm(body.question, body.state or {})}
+    except Exception as e:
+        # The dashboard falls back to its built-in answers when answer is None
+        return {"answer": None, "error": str(e)}
+
+
+@app.get("/llm/status")
+async def llm_check():
+    return await llm_status()
+
+
 from pathlib import Path
 from fastapi.staticfiles import StaticFiles
 app.mount("/", StaticFiles(directory=Path(__file__).resolve().parents[1] / "dashboard", html=True), name="ui")
