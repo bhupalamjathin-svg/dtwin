@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rig M1 safety camera</title>
+<style>
+:root{--canvas:#D9DDE1;--panel:#F2F4F5;--ink:#1C252E;--ink2:#55606B;--rule:#B7BEC5;--alarm:#B3142B;--warn-bg:#F5CB55;--warn-edge:#C7991C;
+  --font:"Barlow","Bahnschrift","DIN Alternate","Roboto Condensed","Segoe UI",system-ui,sans-serif}
+@media (prefers-color-scheme: dark){
+  :root{--canvas:#0B1422;--panel:#142238;--ink:#E8F0FA;--ink2:#A9B9CC;--rule:#2F4560;--alarm:#C8364D;color-scheme:dark}
+  .status,button{background:#1A2A40 !important;color:var(--ink) !important;border-color:#2F4560 !important}
+  .status.warning{background:var(--warn-bg) !important;color:#1C252E !important}
+  .status.alarm{background:var(--alarm) !important;color:#fff !important}
+  button[aria-pressed="true"]{background:#45C7E6 !important;color:#06202A !important}
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--canvas);color:var(--ink);font:400 16px/1.4 var(--font)}
+.wrap{max-width:720px;margin:0 auto;padding:max(12px,env(safe-area-inset-top)) 16px 24px}
+h1{font-size:19px;font-weight:600;margin:0}
+.sub{margin:2px 0 12px;font-size:14px;color:var(--ink2)}
+.view{position:relative;background:#141B22;aspect-ratio:3/4;border-radius:9px;overflow:hidden}
+@media (orientation:landscape){.view{aspect-ratio:16/9}}
+.view video,.view canvas{position:absolute;inset:0;width:100%;height:100%}
+.view video{object-fit:contain}
+.empty[hidden]{display:none}
+.empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:#C9D1D8;padding:24px;font-size:15px;line-height:1.5}
+.status{margin-top:12px;padding:12px 14px;border:1.5px solid var(--ink);border-radius:9px;background:#fff;font-size:20px;font-weight:700}
+.status small{display:block;font-size:14px;font-weight:400;margin-top:2px}
+.status.warning{background:var(--warn-bg);border-color:var(--warn-edge)}
+.status.alarm{background:var(--alarm);border-color:var(--alarm);color:#fff}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px;align-items:center}
+button{font:600 16px var(--font);padding:11px 16px;border:1.5px solid var(--ink);border-radius:9px;background:#fff;color:var(--ink)}
+button[aria-pressed="true"]{background:var(--ink);color:#fff}
+button:disabled{opacity:.5}
+label{display:flex;gap:8px;align-items:center;font-size:16px}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--ink)}
+.note{font-size:13px;color:var(--ink2);margin-top:10px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Rig M1 safety camera</h1>
+  <p class="sub">Point the phone at the fan. Detection runs on this phone and alarms go to the dashboard.</p>
+  <div class="view">
+    <video id="v" playsinline muted></video>
+    <canvas id="ov"></canvas>
+    <div class="empty" id="empty">Tap <b>Start camera</b>, then <b>Set danger zone</b> and drag a box around the fan.</div>
+  </div>
+  <div class="status" id="status">Camera off<small>Not watching</small></div>
+  <div class="row">
+    <button id="start" type="button">Start camera</button>
+    <button id="zone" type="button" disabled>Set danger zone</button>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="hands" checked> Hands</label>
+    <label><input type="checkbox" id="fire" checked> Fire and smoke</label>
+  </div>
+  <p class="note" id="note"></p>
+</div>
+<script type="module">
+import { SafetyVision, SafetyReporter } from './vision.js';
+const $ = id => document.getElementById(id);
+let vision, reporter, frameTimer, stateTimer, wake, stopped = false, running = false;
+
+if (!window.isSecureContext) {
+  $('empty').innerHTML = 'Phones only allow the camera on a secure (https://) page.<br>Open this page through the HTTPS link from the README.';
+  $('start').disabled = true;
+}
+
+function show(st){
+  const s = $('status');
+  if (stopped){ s.className = 'status alarm'; s.innerHTML = 'Safety stop<small>Machine stopped. Reset it on the dashboard once the area is clear.</small>'; return; }
+  if (!running){ s.className = 'status'; s.innerHTML = 'Camera off<small>Not watching</small>'; return; }
+  const alarm = st.hand === 'alarm' ? 'Hand in danger zone' : st.fire === 'alarm' ? 'Fire detected' : st.smoke === 'alarm' ? 'Smoke detected' : null;
+  const warn = st.hand === 'warning' ? 'Hand approaching' : st.fire === 'warning' ? 'Possible fire' : st.smoke === 'warning' ? 'Possible smoke' : null;
+  s.className = 'status ' + (alarm ? 'alarm' : warn ? 'warning' : '');
+  s.innerHTML = alarm ? `${alarm}<small>Stopping the machine</small>` : warn ? `${warn}<small>Keep clear of the danger zone</small>` : 'All clear<small>Watching the machine</small>';
+}
+
+async function start(){
+  try {
+    $('empty').textContent = 'Starting camera and loading models…';
+    if (!vision){
+      vision = new SafetyVision({ video:$('v'), overlay:$('ov'), source:'phone', onChange: st => { if (reporter) reporter.tick(); show(st); notes(st); } });
+      vision.enabled = { hands: $('hands').checked, fire: $('fire').checked };
+      await vision.loadModels();
+    }
+    await vision.start(undefined, 'environment');
+    reporter = reporter || new SafetyReporter(vision, 'phone');
+    running = true; $('empty').hidden = true; $('zone').disabled = false; $('start').textContent = 'Stop camera';
+    frameTimer = true; frameLoop();
+    stateTimer = setInterval(pollState, 1000);
+    try { wake = await navigator.wakeLock.request('screen'); } catch {}
+    show(vision.status);
+  } catch (e){ $('empty').hidden = false; $('empty').textContent = 'Could not start the camera: ' + (e.message || e.name); }
+}
+function stop(){
+  vision && vision.stop(); running = false; frameTimer = null; clearInterval(stateTimer);
+  $('empty').hidden = false; $('empty').innerHTML = 'Camera off.'; $('zone').disabled = true; $('start').textContent = 'Start camera';
+  try { wake && wake.release(); } catch {}
+  show({});
+}
+// Send the newest frame only after the previous one has arrived, so frames never queue up
+// behind a slow upload. Small JPEGs keep each upload quick over the tunnel.
+async function frameLoop(){
+  while (frameTimer && running){
+    const t0 = performance.now();
+    await sendFrame();
+    const took = performance.now() - t0;
+    await new Promise(r => setTimeout(r, Math.max(120, 250 - took)));
+  }
+}
+async function sendFrame(){
+  const url = vision.snapshot(320, 0.5); if (!url) return;
+  try {
+    const blob = await (await fetch(url)).blob();
+    const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 1500);   // drop a frame stuck in the network
+    await fetch('/safety/frame?source=phone', { method:'POST', headers:{ 'Content-Type':'image/jpeg' }, body:blob, signal:ctl.signal });
+    clearTimeout(tm);
+  } catch {}
+}
+async function pollState(){
+  try { const j = await (await fetch('/safety/state', { cache:'no-store' })).json(); stopped = !!j.stopped; show(vision.status); $('note').textContent = 'Connected to the dashboard.'; }
+  catch { $('note').textContent = 'Cannot reach the dashboard backend. Alarms are not being sent.'; }
+}
+function notes(st){
+  const bad = [st.errors.hands, st.errors.fire].filter(Boolean);
+  if (bad.length) $('note').textContent = bad.join(' ');
+}
+$('start').addEventListener('click', () => running ? stop() : start());
+$('zone').addEventListener('click', () => { const on = !vision.zoneMode; vision.setZoneMode(on); $('zone').setAttribute('aria-pressed', String(on)); });
+$('ov').addEventListener('pointerup', () => setTimeout(() => $('zone').setAttribute('aria-pressed', 'false'), 0));
+$('hands').addEventListener('change', e => { if (vision) vision.enabled.hands = e.target.checked; });
+$('fire').addEventListener('change', e => { if (vision) vision.enabled.fire = e.target.checked; });
+</script>
+</body>
+</html>

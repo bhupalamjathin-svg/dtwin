@@ -3,3 +3,14 @@ __pycache__/
 data/raw/
 models/
 *.db
+.env
+.venv/
+.env
+*.env
+__pycache__/
+*.pyc
+.cache/
+node_modules/
+*.log
+*.xlsx
+data/*.db

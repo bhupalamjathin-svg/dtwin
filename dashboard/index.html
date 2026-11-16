@@ -3,88 +3,261 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Rotating rig M1, condition monitor</title>
+<title>Rotating rig M1, digital twin</title>
+<script>
+  (function(){ var t = null; try { t = localStorage.getItem('dtwin-theme'); } catch (e) {}
+    if (t !== 'dark' && t !== 'light') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    document.documentElement.dataset.theme = t; })();
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@500;600&display=swap" rel="stylesheet">
 <style>
+/* ===== Tokens. Colour carries meaning: yellow = warning, red = alarm. Cyan is only for navigation and data lines. ===== */
 :root{
-  --canvas:#D9DDE1; --panel:#F2F4F5; --sheet:#FFFFFF;
-  --ink:#1C252E; --ink2:#55606B; --ink3:#8B949D;
-  --rule:#B7BEC5; --rule2:#CDD3D8;
-  --trace:#1D4E89;
-  --warn-bg:#F5CB55; --warn-edge:#C7991C; --warn-ink:#7D5300;
-  --alarm:#B3142B; --alarm-ink:#A0122A; --alarm-tint:#F7DDE1; --warn-tint:#FBEFC6;
+  --canvas:#E3E8EC; --panel:#F8FAFB; --panel2:#F1F4F6; --sheet:#FFFFFF;
+  --ink:#16202A; --ink2:#4F5F6E; --ink3:#86939F;
+  --rule:#C3CBD2; --rule2:#D9DFE4;
+  --trace:#1C67A8; --accent:#0B86A6; --accent2:#11957F; --accent-tint:#DDEFF4;
+  --warn-bg:#F5CB55; --warn-edge:#C7991C; --warn-ink:#875B00;
+  --alarm:#B3142B; --alarm-solid:#B3142B; --alarm-ink:#A0122A; --alarm-tint:#F8DEE2; --warn-tint:#FBF0C9;
+  --sw-bg:#F5CB55; --sw-edge:#C7991C; --sw-ink:#1C252E;
+  --sf-bg:#B3142B; --sf-edge:#B3142B; --sf-ink:#FFFFFF;
+  --card:#FFFFFF; --card2:#E9EDF0; --part:#FFFFFF; --me:#DDEFF4; --me-edge:#B9DCE6; --hover:#FFFFFF; --sim-bg:#EAF4F8;
+  --on-warn:#1C252E; --on-trace:#FFFFFF; --seg-on:#16202A; --seg-on-ink:#FFFFFF;
+  --z-alarm-a:#E9C6CB; --z-alarm-b:#F4E1E4; --z-warn:#F2E3B5; --z-ok:#D5E7E1;
+  --fc-alarm:#F6E1E4; --fc-warn:#F8EFD3; --band:#ECEFF1; --grid:#E1E6EA; --warn-line:#B98200;
+  --camview:#111A23; --ok:#1E8E5A;
+  --shadow:0 1px 2px rgba(16,24,32,.05),0 6px 20px rgba(16,24,32,.06);
+  --shadow-hi:0 2px 4px rgba(16,24,32,.06),0 12px 28px rgba(16,24,32,.10);
+  --panel-bg:linear-gradient(180deg,var(--panel),var(--panel2));
+  --body-bg:radial-gradient(ellipse at 10% -10%,rgba(11,134,166,.07),transparent 40%),radial-gradient(ellipse at 100% 0%,rgba(17,149,127,.05),transparent 36%);
+  --view3d-bg:radial-gradient(ellipse at 50% 35%,#FFFFFF 0%,#EEF2F5 70%,#E5EBEF 100%);
+  --r:11px; --r-sm:7px;
+  color-scheme:light;
   --font:"Barlow","Bahnschrift","DIN Alternate","Roboto Condensed","Segoe UI",system-ui,sans-serif;
   --num:"Barlow Semi Condensed","Bahnschrift","DIN Alternate","Roboto Condensed","Segoe UI",system-ui,sans-serif;
+  --ease:cubic-bezier(.2,.7,.2,1);
 }
+:root[data-theme="dark"]{
+  /* navy control room with cyan / teal accents */
+  --canvas:#0B1422; --panel:#142238; --panel2:#101C2D; --sheet:#15253A;
+  --ink:#E8F0FA; --ink2:#A9B9CC; --ink3:#7C90A8;
+  --rule:#2F4560; --rule2:#22364D;
+  --trace:#45C7E6; --accent:#45C7E6; --accent2:#38C6A7; --accent-tint:#12394A;
+  --warn-bg:#F2C443; --warn-edge:#D9A441; --warn-ink:#F3C96D;
+  --alarm:#E65C70; --alarm-solid:#C8364D; --alarm-ink:#FF8291; --alarm-tint:#432532; --warn-tint:#3F3420;
+  --sw-bg:#3D311B; --sw-edge:#D9A441; --sw-ink:#FFDC91;
+  --sf-bg:#4E2231; --sf-edge:#E65C70; --sf-ink:#FFE3E7;
+  --card:#1A2A40; --card2:#20344C; --part:#1E3550; --me:#12394A; --me-edge:#246078; --hover:#20354E; --sim-bg:#10263A;
+  --on-warn:#1C252E; --on-trace:#06202A; --seg-on:#45C7E6; --seg-on-ink:#06202A;
+  --z-alarm-a:#693B49; --z-alarm-b:#4E2B38; --z-warn:#80632E; --z-ok:#245B51;
+  --fc-alarm:#3A2230; --fc-warn:#3A3220; --band:#1B2E45; --grid:#22364D; --warn-line:#F2C443;
+  --camview:#08101B; --ok:#39D39B;
+  --shadow:0 10px 26px rgba(0,0,0,.20);
+  --shadow-hi:0 14px 32px rgba(0,0,0,.30),0 0 0 1px rgba(69,199,230,.06);
+  --panel-bg:linear-gradient(155deg,#142238 0%,#111D2E 100%);
+  --body-bg:radial-gradient(ellipse at 12% 0%,rgba(69,199,230,.075),transparent 34%),radial-gradient(ellipse at 100% 8%,rgba(45,212,191,.045),transparent 30%);
+  --view3d-bg:radial-gradient(ellipse at 50% 30%,#1F3756 0%,#152740 55%,#0F1D30 100%);
+  color-scheme:dark;
+}
+
 *{box-sizing:border-box}
 html{background:var(--canvas)}
-body{margin:0;color:var(--ink);font:400 15px/1.45 var(--font);-webkit-font-smoothing:antialiased}
+body{margin:0;min-height:100vh;color:var(--ink);background:var(--canvas);background-image:var(--body-bg);background-attachment:fixed;font:400 15px/1.45 var(--font);-webkit-font-smoothing:antialiased}
 .num{font-family:var(--num);font-variant-numeric:tabular-nums}
-.wrap{max-width:none;margin:0;padding:16px clamp(14px,1.6vw,32px) 40px}
-:focus-visible{outline:2px solid var(--trace);outline-offset:2px}
+.wrap{padding:12px clamp(14px,1.4vw,28px) 26px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 button{font:inherit}
+[hidden]{display:none!important}
 
-/* Header */
-.bar{display:flex;align-items:center;gap:22px;flex-wrap:wrap;padding-bottom:14px;border-bottom:1px solid var(--rule)}
+/* ===== Header ===== */
+.bar{display:flex;align-items:center;gap:14px 20px;flex-wrap:wrap;padding-bottom:10px}
 .asset{display:flex;align-items:center;gap:12px}
-.asset h1{margin:0;font-size:21px;font-weight:600;line-height:1.1}
+.logo{color:var(--accent);flex:none}
+.logo .rot{transform-origin:17px 17px;animation:spin 6s linear infinite}
+.asset h1{margin:0;font-size:21px;font-weight:600;line-height:1.1;letter-spacing:.005em}
 .asset p{margin:2px 0 0;font-size:13px;color:var(--ink2)}
-.state{font-weight:600;font-size:15px;padding:5px 12px;border:1.5px solid var(--ink);border-radius:3px;white-space:nowrap}
-.state.warning{background:var(--warn-bg);border-color:var(--warn-edge)}
-.state.fault{background:var(--alarm);border-color:var(--alarm);color:#fff}
-.meta{display:flex;gap:26px;flex-wrap:wrap;margin:0 0 0 auto}
+.state{font-weight:600;font-size:15px;padding:5px 12px;border:1.5px solid var(--rule);border-radius:var(--r-sm);white-space:nowrap;background:var(--card);transition:background .3s,border-color .3s,color .3s}
+.state.ok{border-color:var(--ok);color:var(--ink)}
+.state.ok::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:8px;vertical-align:1px}
+.state.warning{background:var(--sw-bg);border-color:var(--sw-edge);color:var(--sw-ink)}
+.state.fault{background:var(--sf-bg);border-color:var(--sf-edge);color:var(--sf-ink)}
+.meta{display:flex;gap:24px;flex-wrap:wrap;margin:0 0 0 auto}
 .meta dt{font-size:12px;color:var(--ink2)}
 .meta dd{margin:1px 0 0;font:500 16px var(--num);font-variant-numeric:tabular-nums;display:flex;align-items:center;gap:7px;white-space:nowrap}
-.dot{display:inline-block;width:9px;height:9px;border-radius:50%;border:1.5px solid var(--ink2)}
-.link.live .dot{background:var(--ink);border-color:var(--ink)}
+.dot{position:relative;display:inline-block;width:9px;height:9px;border-radius:50%;border:1.5px solid var(--ink2)}
+.link.live .dot{background:var(--ok);border-color:var(--ok)}
+.link.live .dot::after{content:"";position:absolute;inset:-1.5px;border-radius:50%;border:2px solid var(--ok);animation:ping 1.8s var(--ease) infinite}
 .link.down{color:var(--alarm-ink)}
 .link.down .dot{border-color:var(--alarm-ink)}
-.btn{font:500 14px var(--font);color:var(--ink);background:transparent;border:1px solid var(--ink2);border-radius:3px;padding:7px 14px;cursor:pointer}
-.btn:hover{background:#fff}
+.ctl{display:flex;gap:10px;align-items:center}
+.btn{font:500 14px var(--font);color:var(--ink);background:var(--card);border:1px solid var(--rule);border-radius:var(--r-sm);padding:7px 14px;cursor:pointer;transition:background .18s,border-color .18s,box-shadow .18s,transform .18s}
+.btn:hover{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 14%,transparent)}
 .btn:active{transform:translateY(1px)}
+.btn:disabled{opacity:.45;cursor:not-allowed;box-shadow:none;border-color:var(--rule)}
+.btn.small{font-size:13px;padding:4px 10px}
+.btn.icon{padding:7px 9px;line-height:0}
+#themeBtn{display:inline-flex;align-items:center;gap:7px}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-trace)}
+.btn[aria-pressed="true"]{background:var(--seg-on);border-color:var(--seg-on);color:var(--seg-on-ink)}
 
-/* Alarm banner */
-.alarm{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px 24px;align-items:center;margin-top:14px;padding:12px 16px;border:2px solid transparent;border-radius:3px}
-.alarm[hidden]{display:none}
-.alarm.warning{background:var(--warn-bg);border-color:var(--warn-edge)}
-.alarm.fault{background:var(--alarm);border-color:var(--alarm);color:#fff}
+/* ===== Tabs ===== */
+.tabs{position:sticky;top:0;z-index:20;display:flex;align-items:flex-end;gap:2px;margin:0 calc(-1 * clamp(14px,1.4vw,28px));padding:0 clamp(14px,1.4vw,28px);
+  border-bottom:1px solid var(--rule);background:color-mix(in srgb,var(--canvas) 86%,transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);overflow-x:auto;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{position:relative;display:flex;align-items:center;gap:7px;padding:11px 15px 12px;border:0;background:none;color:var(--ink2);font:500 15px var(--font);cursor:pointer;white-space:nowrap;border-radius:var(--r-sm) var(--r-sm) 0 0;transition:color .2s,background .2s}
+.tab:hover{color:var(--ink);background:color-mix(in srgb,var(--accent) 7%,transparent)}
+.tab[aria-selected="true"]{color:var(--ink);font-weight:600}
+.tab-ink{position:absolute;bottom:-1px;left:0;height:3px;width:0;border-radius:3px 3px 0 0;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:left .32s var(--ease),width .32s var(--ease)}
+.tbadge{min-width:19px;height:19px;padding:0 6px;border-radius:10px;font:700 12px/19px var(--num);text-align:center;background:var(--sw-bg);color:var(--sw-ink);border:1px solid var(--sw-edge)}
+.tbadge.hot{background:var(--alarm-solid);color:#fff;border-color:var(--alarm-solid);animation:pulse 1.6s var(--ease) infinite}
+.tabs .keys{margin-left:auto;align-self:center;font-size:12px;color:var(--ink3);white-space:nowrap;padding-left:16px}
+.tabs .keys kbd{font:600 11px var(--num);padding:1px 5px;border:1px solid var(--rule);border-bottom-width:2px;border-radius:4px;background:var(--card);color:var(--ink2)}
+
+/* ===== Banners ===== */
+.alarm{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:6px 22px;align-items:center;margin-top:12px;padding:11px 16px 11px 0;border:1.5px solid transparent;border-radius:var(--r);overflow:hidden;animation:drop .38s var(--ease) both}
+.alarm::before{content:"";align-self:stretch;width:6px;margin:-11px 0}
+.alarm.warning{background:var(--sw-bg);border-color:var(--sw-edge);color:var(--sw-ink)}
+.alarm.warning::before{background:var(--warn-edge)}
+.alarm.fault{background:var(--sf-bg);border-color:var(--sf-edge);color:var(--sf-ink)}
+.alarm.fault::before{background:var(--alarm)}
 .alarm strong{display:block;font-size:17px;font-weight:700;line-height:1.25}
-.alarm .sub{font-size:14px}
-.alarm .act{font-size:15px;font-weight:600;max-width:34ch}
+.alarm .sub{font-size:14px;opacity:.92}
+.alarm .act{font-size:15px;font-weight:600;max-width:52ch;text-align:right}
 .alarm .right{display:flex;align-items:center;gap:14px}
-.alarm time{font:600 18px var(--num);font-variant-numeric:tabular-nums}
-.alarm .btn{color:inherit;border-color:currentColor}
-.alarm .btn:hover{background:rgba(255,255,255,.18)}
+.alarm time{font:600 19px var(--num);font-variant-numeric:tabular-nums}
+.alarm .btn{color:inherit;border-color:currentColor;background:transparent}
+.alarm .btn:hover{background:rgba(255,255,255,.14);box-shadow:none}
 .alarm .acked{font-size:13px}
-.alarm.warning.unack{animation:blinkW 1.2s steps(1) infinite}
-.alarm.fault.unack{animation:blinkF 1.2s steps(1) infinite}
-@keyframes blinkW{50%{border-color:var(--ink)}}
+.alarm.warning.unack{animation:drop .38s var(--ease) both,blinkW 1.2s steps(1) infinite}
+.alarm.fault.unack{animation:drop .38s var(--ease) both,blinkF 1.2s steps(1) infinite}
+@keyframes blinkW{50%{border-color:var(--sw-ink)}}
 @keyframes blinkF{50%{border-color:#fff}}
+.sbanner{display:flex;align-items:center;gap:18px;margin-top:12px;background:var(--alarm-solid);color:#fff;border-radius:var(--r);overflow:hidden;padding-right:16px;animation:drop .38s var(--ease) both;box-shadow:0 8px 24px color-mix(in srgb,var(--alarm-solid) 35%,transparent)}
+.sbanner .stripes{align-self:stretch;width:30px;flex:none;background:repeating-linear-gradient(135deg,#F5CB55 0 9px,#1C252E 9px 18px);background-size:25.5px 25.5px;animation:march 1s linear infinite}
+.sbanner .txt{flex:1;padding:12px 0}
+.sbanner strong{display:block;font-size:20px;font-weight:700;line-height:1.2}
+.sbanner span{font-size:14px}
+.sbanner .btn{color:#fff;border-color:#fff;background:transparent;white-space:nowrap}
+.sbanner .btn:hover{background:rgba(255,255,255,.15);box-shadow:none}
 
-/* Layout */
-.grid{display:grid;gap:16px;margin-top:16px;grid-template-columns:minmax(0,2.1fr) minmax(330px,1fr);
-  grid-template-areas:"draw read" "trend trend" "kg wo" "log ask"}
-.sheet{grid-area:draw}.read{grid-area:read}.trends{grid-area:trend}.kg{grid-area:kg}.wo{grid-area:wo}.log{grid-area:log}.ask{grid-area:ask}
-.panel{background:var(--panel);border:1px solid var(--rule2);border-radius:4px;padding:16px 18px;min-width:0}
-.panel h2{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:0 0 12px;font-size:16px;font-weight:600}
-.panel h2 small{font-size:13px;font-weight:400;color:var(--ink2)}
+/* ===== Simulation drawer ===== */
+.simpanel{margin-top:12px;padding:12px 18px 14px;border:1.5px solid var(--accent);background:var(--sim-bg);border-radius:var(--r);animation:drop .38s var(--ease) both}
+.simhead{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.simhead h2{margin:0;font-size:17px;font-weight:600;display:flex;align-items:center;gap:10px}
+.simhead .sum{font-size:14px;color:var(--ink2);flex:1;min-width:200px}
+.simbody{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(300px,1fr);gap:14px 28px;margin-top:10px}
+.simpanel.collapsed .simbody{display:none}
+.simpanel .lead{margin:0 0 12px;font-size:14px;color:var(--ink2);max-width:62ch}
+.simctl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px}
+.simctl .wide{grid-column:1/-1}
+.simctl label,.simctl .lab{display:flex;justify-content:space-between;font-size:13px;color:var(--ink2);margin-bottom:4px}
+.simctl output{font:600 15px var(--num);color:var(--ink)}
+.simctl input[type=range]{width:100%;accent-color:var(--accent)}
+.simctl .check{display:flex;justify-content:flex-start;gap:8px;align-items:center;font-size:14px;color:var(--ink);cursor:pointer}
+.simctl .check input{accent-color:var(--accent);width:16px;height:16px}
+.forecast h3{margin:0 0 2px;font-size:14px;font-weight:600;color:var(--ink)}
+.forecast canvas{display:block;width:100%;height:160px;background:var(--card);border:1px solid var(--rule2);border-radius:var(--r-sm);margin-top:6px}
+.forecast p{margin:8px 0 0;font-size:14px;color:var(--ink)}
+.simtag{display:none;font:600 12px var(--font);color:var(--on-trace);background:var(--accent);padding:3px 9px;border-radius:20px}
+body.sim .simtag{display:inline-block}
+
+/* ===== Grid and tabs ===== */
+.grid{display:grid;gap:14px;margin-top:14px;grid-template-columns:minmax(0,1fr)}
+.grid>[data-in]{display:none}
+.grid[data-tab="overview"]>[data-in~="overview"],.grid[data-tab="trends"]>[data-in~="trends"],.grid[data-tab="diag"]>[data-in~="diag"],
+.grid[data-tab="camera"]>[data-in~="camera"],.grid[data-tab="assistant"]>[data-in~="assistant"]{display:flex}
+.grid.anim>[data-in]{animation:rise .42s var(--ease) both;animation-delay:calc(var(--i,0) * 55ms)}
+.sheet{grid-area:draw}.read{grid-area:read}.camcol{grid-area:cam}.trends{grid-area:trend}.kg{grid-area:kg}.wo{grid-area:wo}.log{grid-area:log}.ask{grid-area:ask}.models{grid-area:models}
+.camcol{flex-direction:column;gap:14px;min-width:0}
+.camcol>.panel{display:flex}
+/* every tab names its areas at every width, so no phantom grid columns appear */
+.grid[data-tab="overview"]{grid-template-areas:"draw" "read" "cam" "trend" "ask"}
+.grid[data-tab="trends"]{grid-template-areas:"trend"}
+.grid[data-tab="diag"]{grid-template-areas:"read" "kg" "wo" "log"}
+.grid[data-tab="camera"]{grid-template-areas:"cam"}
+.grid[data-tab="assistant"]{grid-template-areas:"ask" "models"}
+.panel{flex-direction:column;background:var(--panel-bg);border:1px solid var(--rule2);border-radius:var(--r);padding:16px 18px;min-width:0;box-shadow:var(--shadow);transition:border-color .2s,box-shadow .2s}
+.grid>.panel:hover,.camcol>.panel:hover{border-color:color-mix(in srgb,var(--accent) 35%,var(--rule2));box-shadow:var(--shadow-hi)}
+.panel>*{flex-shrink:0;min-width:0}
+.panel h2{display:flex;align-items:center;gap:10px;margin:0 0 12px;font-size:16px;font-weight:600;letter-spacing:.005em}
+.panel h2::before{content:"";flex:0 0 3px;height:16px;border-radius:3px;background:linear-gradient(180deg,var(--accent),var(--accent2))}
+.panel h2 small{margin-left:auto;font-size:13px;font-weight:400;color:var(--ink2);text-align:right}
+.panel h2 .btn{margin-left:auto}
+.panel h2 small+.btn{margin-left:0}
 .panel h3{margin:0 0 6px;font-size:13px;font-weight:500;color:var(--ink2)}
 .stale .live-value{opacity:.45}
+.muted{color:var(--ink2);font-size:14px;margin:0}
 
-/* Drawing sheet */
-.sheet{background:var(--sheet);border:1px solid var(--rule);border-radius:2px;padding:9px;display:flex}
-.frame{border:1px solid var(--ink);flex:1;display:flex;flex-direction:column;min-width:0}
-.drawwrap{margin:auto 0}
+/* Overview: everything on one screen */
+@media (min-width:1500px){
+  .grid[data-tab="overview"]{grid-template-columns:minmax(0,1.9fr) minmax(320px,.8fr) minmax(330px,.84fr);grid-template-areas:"draw read cam" "trend trend ask"}
+  .grid[data-tab="overview"] .sheet{min-height:490px}
+}
+@media (min-width:900px) and (max-width:1499px){
+  .grid[data-tab="overview"]{grid-template-columns:minmax(0,1.55fr) minmax(330px,1fr);grid-template-areas:"draw read" "trend cam" "ask cam"}
+  .grid[data-tab="overview"] .sheet{min-height:470px}
+  .meta .opt,.tabs .keys,.viewbar .hint{display:none}
+  .themetxt{display:none}
+}
+.grid[data-tab="overview"] .camcol{background:var(--panel-bg);border:1px solid var(--rule2);border-radius:var(--r);box-shadow:var(--shadow);padding:16px 18px;gap:12px}
+.grid[data-tab="overview"] .camcol>.panel{background:none;border:0;box-shadow:none;padding:0;border-radius:0}
+.grid[data-tab="overview"] .camcol>.safe>h2{display:none}
+.grid[data-tab="overview"] .ov-hide{display:none!important}
+.grid:not([data-tab="overview"]) .ov-only{display:none!important}
+.grid[data-tab="overview"] .sevents li:nth-child(n+3){display:none}
+.grid[data-tab="overview"] .camview{max-height:206px}
+.grid[data-tab="overview"] .camctl{flex-wrap:nowrap;gap:8px;margin-top:8px}
+.grid[data-tab="overview"] .camctl select{flex:1 1 0;min-width:0;font-size:13px;padding:5px 6px}
+.grid[data-tab="overview"] .camctl .btn{flex:none;font-size:13px;padding:5px 10px}
+.grid[data-tab="overview"] .health b{font-size:64px}
+.grid[data-tab="overview"] .read .rule{margin:11px 0}
+.grid[data-tab="overview"] .read .kv{margin-top:8px;gap:4px 16px}
+.grid[data-tab="overview"] .trend canvas{height:92px}
+.grid[data-tab="overview"] .trends h2{margin-bottom:10px}
+.grid[data-tab="overview"] .ask .chatlog{flex:1 1 0;min-height:118px;height:auto}
+@media (min-width:1100px){
+  .grid[data-tab="diag"]{grid-template-columns:minmax(330px,.9fr) minmax(0,1.6fr);grid-template-areas:"read kg" "read wo" "log log"}
+  .grid[data-tab="camera"]{grid-template-columns:minmax(0,1fr);grid-template-areas:"cam"}
+  .grid[data-tab="camera"] .camcol{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(340px,1fr);gap:14px;align-items:start}
+  .grid[data-tab="assistant"]{grid-template-columns:minmax(0,1.7fr) minmax(330px,1fr);grid-template-areas:"ask models";align-items:start}
+}
+.grid[data-tab="camera"] .camview{max-height:68vh}
+.grid[data-tab="camera"] .sevents{max-height:420px}
+.grid[data-tab="trends"] .trend canvas{height:170px}
+.grid[data-tab="trends"] .spec canvas{height:280px}
+.grid[data-tab="assistant"] .chatlog{height:max(360px,calc(100vh - 420px))}
+.howto{margin:0;padding:12px 14px 12px 32px;background:var(--card);border:1px solid var(--rule2);border-radius:var(--r-sm);font-size:13.5px;color:var(--ink2);display:grid;gap:5px}
+.howto b{color:var(--ink);font-weight:600}
+
+/* ===== Twin: 3D model or drawing ===== */
+.sheet{flex-direction:column;background:var(--sheet);border:1px solid var(--rule);border-radius:var(--r);padding:0;overflow:hidden;box-shadow:var(--shadow)}
+.frame{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
+.viewbar{display:flex;align-items:center;gap:12px;padding:12px 14px 4px;position:relative;z-index:2}
+.viewbar .hint{font-size:12px;color:var(--ink3);margin-left:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.drawwrap{margin:auto 0;padding:0 8px}
 .frame svg{display:block;width:100%;height:auto;padding:6px 8px 0}
-.tb{display:flex;justify-content:flex-end}
-.tb dl{display:grid;grid-template-columns:repeat(4,auto);margin:0 -1px -1px 0;border:1px solid var(--ink);background:#fff}
-.tb dl div{padding:5px 12px 6px;border-left:1px solid var(--ink)}
-.tb dl div:first-child{border-left:0}
-.tb dt{font-size:11px;color:var(--ink2)}
-.tb dd{margin:0;font:600 14px var(--num);font-variant-numeric:tabular-nums;white-space:nowrap}
-.part{fill:#fff;stroke:var(--ink);stroke-width:1.4;transition:fill .25s,stroke .25s}
+.frame.v3d .drawwrap{display:none}
+#view3d{display:none;position:relative;flex:1;min-height:320px;margin:-46px 0 0;background:var(--view3d-bg)}
+.frame.v3d #view3d{display:block}
+#view3d canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab}
+#view3d canvas:active{cursor:grabbing}
+#view3d .fallback{position:absolute;inset:0;display:grid;place-items:center;color:var(--ink2);font-size:14px;text-align:center;padding:20px}
+.lbl3d{position:absolute;pointer-events:none;transform:translate(-50%,-100%);white-space:nowrap;padding:5px 10px 6px;margin-top:-10px;background:color-mix(in srgb,var(--card) 88%,transparent);border:1px solid var(--rule);border-radius:var(--r-sm);box-shadow:var(--shadow);backdrop-filter:blur(3px)}
+.lbl3d::after{content:"";position:absolute;left:50%;top:100%;width:1px;height:10px;background:var(--ink3)}
+.lbl3d small{display:block;font:500 12px var(--font);color:var(--ink2)}
+.lbl3d b{display:block;font:600 18px/1.15 var(--num);font-variant-numeric:tabular-nums;color:var(--ink)}
+.lbl3d i{display:block;font:400 12px var(--num);font-style:normal;color:var(--ink2)}
+.lbl3d.warning{border-color:var(--warn-edge)}.lbl3d.fault{border-color:var(--alarm)}
+.lbl3d b.warning{color:var(--warn-ink)}.lbl3d b.fault{color:var(--alarm-ink)}
+.strip{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto auto auto;border-top:1px solid var(--rule2);background:color-mix(in srgb,var(--card) 70%,transparent)}
+.strip div{padding:8px 14px 9px;border-left:1px solid var(--rule2);min-width:0}
+.strip div:first-child{border-left:0}
+.strip dt{font-size:11.5px;color:var(--ink2)}
+.strip dd{margin:0;font:600 14px var(--num);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.part{fill:var(--part);stroke:var(--ink);stroke-width:1.4;transition:fill .25s,stroke .25s}
+:root[data-theme="dark"] .part{stroke:#9FB8D0}
 .part.hot{fill:var(--alarm-tint);stroke:var(--alarm);stroke-width:2.4}
 .part.hotwarn{fill:var(--warn-tint);stroke:var(--warn-ink);stroke-width:2.2}
 .fin{stroke:var(--ink3);stroke-width:1}
@@ -103,39 +276,47 @@ button{font:inherit}
 .note{font:400 12px var(--font);fill:var(--ink3)}
 .view-label{font:500 13px var(--font);fill:var(--ink2)}
 
-/* Readout */
+/* ===== Segmented controls ===== */
+.seg{display:inline-flex;border:1px solid var(--rule);border-radius:var(--r-sm);overflow:hidden;background:var(--card)}
+.seg button{white-space:nowrap;font:500 14px var(--font);padding:6px 13px;background:transparent;border:0;color:var(--ink);cursor:pointer;transition:background .2s,color .2s}
+.seg button+button{border-left:1px solid var(--rule)}
+.seg button:hover{background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.seg button[aria-pressed="true"]{background:var(--seg-on);color:var(--seg-on-ink)}
+.seg.small button{font-size:13px;padding:4px 11px}
+
+/* ===== Health and diagnosis ===== */
 .health{display:flex;align-items:baseline;gap:8px;margin-top:-2px}
-.health b{font:600 68px/1 var(--num);font-variant-numeric:tabular-nums}
+.health b{font:600 72px/1 var(--num);font-variant-numeric:tabular-nums;transition:color .4s}
 .health span{font:500 18px var(--num);color:var(--ink2)}
 .health b.warning{color:var(--warn-ink)}.health b.fault{color:var(--alarm-ink)}
 .scale{position:relative;margin:14px 0 4px}
-.zones{display:flex;height:12px;border:1px solid var(--ink3)}
+.zones{display:flex;height:12px;border:1px solid var(--rule);border-radius:6px;overflow:hidden}
 .zones i{display:block;height:100%}
-.z-alarm{background:repeating-linear-gradient(135deg,#E9C6CB 0 4px,#F4E1E4 4px 8px)}
-.z-warn{background:#F2E3B5}
-.z-ok{background:#DCE1E5}
-.marker{position:absolute;top:-6px;width:3px;height:24px;background:var(--ink);transform:translateX(-1.5px);transition:left .3s}
+.z-alarm{background:repeating-linear-gradient(135deg,var(--z-alarm-a) 0 4px,var(--z-alarm-b) 4px 8px)}
+.z-warn{background:var(--z-warn)}
+.z-ok{background:var(--z-ok)}
+.marker{position:absolute;top:-6px;width:4px;height:24px;border-radius:2px;background:var(--ink);box-shadow:0 0 0 2px var(--panel);transform:translateX(-2px);transition:left .5s var(--ease)}
 .ticks{position:relative;height:16px;font:500 12px var(--num);color:var(--ink2)}
 .ticks span{position:absolute;transform:translateX(-50%)}
 .ticks span:first-child{transform:none}.ticks span:last-child{transform:translateX(-100%)}
 .health-note{margin:8px 0 0;font-size:14px;color:var(--ink2)}
-.rule{border:0;border-top:1px solid var(--rule2);margin:16px 0}
-.diag-title{margin:0;font-size:18px;font-weight:600;line-height:1.3}
+.rule{border:0;border-top:1px solid var(--rule2);margin:14px 0}
+.diag-title{margin:0;font-size:19px;font-weight:600;line-height:1.3}
 .diag-text{margin:4px 0 0;color:var(--ink2);font-size:14px;max-width:60ch}
-.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:14px 0 0;font-size:14px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:12px 0 0;font-size:14px}
 .kv dt{color:var(--ink2)}
 .kv dd{margin:0;font-weight:600;text-align:right}
 .kv dd.warning{color:var(--warn-ink)}.kv dd.fault{color:var(--alarm-ink)}
-.symptoms{display:grid;gap:7px;margin-top:4px}
+.symptoms{display:grid;gap:8px;margin-top:4px}
 .sym{display:grid;grid-template-columns:minmax(0,9.5em) 1fr 40px;gap:10px;align-items:center;font-size:14px}
-.sym .track{height:8px;background:var(--rule2)}
-.sym .fill{height:100%;background:var(--ink2);transition:width .3s}
+.sym .track{height:8px;background:var(--rule2);border-radius:4px;overflow:hidden}
+.sym .fill{height:100%;border-radius:4px;background:linear-gradient(90deg,var(--trace),var(--accent2));transition:width .5s var(--ease)}
 .sym .pct{text-align:right;font:600 14px var(--num)}
-.muted{color:var(--ink2);font-size:14px;margin:0}
 
-/* Trends */
-.trend-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
-.trend,.spec{background:#fff;border:1px solid var(--rule2);padding:10px 12px 8px}
+/* ===== Trends ===== */
+.trend-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.trend,.spec{background:var(--card);border:1px solid var(--rule2);border-radius:var(--r-sm);padding:10px 12px 8px;transition:border-color .2s,transform .2s,box-shadow .2s}
+.trend:hover,.spec:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--rule2));transform:translateY(-2px);box-shadow:var(--shadow)}
 .trend header,.spec header{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 .trend h3,.spec h3{margin:0;font-size:14px;font-weight:500;color:var(--ink2)}
 .trend header b,.spec header b{font:600 22px var(--num);font-variant-numeric:tabular-nums}
@@ -143,77 +324,212 @@ button{font:inherit}
 .trend header b.warning{color:var(--warn-ink)}.trend header b.fault{color:var(--alarm-ink)}
 .trend canvas{display:block;width:100%;height:118px;margin-top:4px}
 .trend p{margin:2px 0 0;font-size:12px;color:var(--ink2)}
-.spec{margin-top:14px}
+.spec{margin-top:12px}
 .spec canvas{display:block;width:100%;height:180px;margin-top:4px}
 .spec .legend{display:flex;flex-wrap:wrap;gap:4px 20px;font-size:13px;color:var(--ink2)}
 .spec .legend b{color:var(--ink);font-weight:600}
 
-/* Reasoning chain */
+/* ===== Reasoning chain ===== */
 .chain{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;align-items:stretch;gap:8px 0}
-.chain li{display:flex;align-items:stretch}
-.step{background:#fff;border:1px solid var(--rule);border-radius:3px;padding:8px 12px;min-width:120px}
+.chain li{display:flex;align-items:stretch;animation:pop .45s var(--ease) both;animation-delay:calc(var(--i,0) * 150ms)}
+.step{background:var(--card);border:1px solid var(--rule);border-radius:var(--r-sm);padding:8px 12px;min-width:120px;transition:border-color .2s,transform .2s,box-shadow .2s}
+.step:hover{border-color:var(--accent);transform:translateY(-2px);box-shadow:var(--shadow)}
 .step small{display:block;font-size:12px;color:var(--ink2)}
 .step span{display:block;font-size:15px;font-weight:600;line-height:1.25}
-.step.fault{border:2px solid var(--alarm);background:var(--alarm-tint)}
-.step.action{background:#E6EAED;border-color:var(--ink2)}
+.step.fault{border:2px solid var(--alarm);background:var(--alarm-tint);animation:glow 1.6s var(--ease) 1}
+.step.warnf{border:2px solid var(--warn-edge);background:var(--warn-tint)}
+.step.action{background:var(--card2);border-color:var(--ink3)}
 .arrow{display:flex;align-items:center;padding:0 6px;color:var(--ink3)}
+.chain.mini{gap:6px 0}
+.chain.mini .step{min-width:0;padding:4px 9px;font-size:13px}
+.chain.mini .step small{display:none}
+.chain.mini .step span{font-size:13.5px}
+.chain.mini .arrow{padding:0 4px}
 .kg-foot{margin:12px 0 0;font-size:13px;color:var(--ink2)}
 
-/* Work order */
-.ticket{background:#fff;border:1px solid var(--rule);padding:12px 14px}
+/* ===== Work order ===== */
+.ticket{background:var(--card);border:1px solid var(--rule);border-radius:var(--r-sm);padding:12px 14px;animation:rise .4s var(--ease) both}
 .ticket .top{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
 .ticket .id{font:600 18px var(--num)}
-.badge{font-size:13px;font-weight:600;padding:2px 8px;border:1.5px solid var(--ink);border-radius:3px}
+.badge{font-size:13px;font-weight:600;padding:2px 9px;border:1.5px solid var(--ink2);border-radius:20px}
 .badge.closed{border-color:var(--ink3);color:var(--ink2)}
 .ticket h3{margin:8px 0 2px;font-size:16px;color:var(--ink);font-weight:600}
 .ticket .kv{margin-top:8px}
-.checks{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px}
+.checks{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:2px}
+.checks li{padding:5px 7px;border-radius:6px;transition:background .16s}
+.checks li:hover{background:color-mix(in srgb,var(--accent) 8%,transparent)}
 .checks label{display:flex;gap:9px;align-items:flex-start;font-size:14px;cursor:pointer}
-.checks input{margin-top:3px;accent-color:var(--ink);width:15px;height:15px}
-.checks input:checked+span{color:var(--ink2);text-decoration:line-through}
+.checks input{margin-top:3px;accent-color:var(--accent);width:15px;height:15px}
+.checks input:checked+span{color:var(--ink3);text-decoration:line-through}
 
-/* Incidents */
+/* ===== Incidents ===== */
+.table-wrap{overflow-x:auto;border:1px solid var(--rule2);border-radius:var(--r-sm)}
 table{width:100%;border-collapse:collapse;font-size:14px}
-th{font-weight:500;color:var(--ink2);text-align:left;padding:6px 10px;border-bottom:1px solid var(--rule)}
-td{padding:8px 10px;border-bottom:1px solid var(--rule2);vertical-align:top}
+th{font-weight:500;color:var(--ink2);text-align:left;padding:8px 12px;border-bottom:1px solid var(--rule);background:var(--card2)}
+td{padding:8px 12px;border-bottom:1px solid var(--rule2);vertical-align:top}
+tbody tr:last-child td{border-bottom:0}
+tbody tr{transition:background .15s}
+tbody tr:hover{background:color-mix(in srgb,var(--accent) 6%,transparent)}
 td.t{font:500 15px var(--num);white-space:nowrap}
-.sev{display:inline-flex;align-items:center;gap:7px}
-.sev i{width:10px;height:10px;display:inline-block;border:1px solid var(--ink2)}
-.sev.fault i{background:var(--alarm);border-color:var(--alarm)}
-.sev.warning i{background:var(--warn-bg);border-color:var(--warn-edge)}
-.table-wrap{overflow-x:auto}
+.sev{display:inline-flex;align-items:center;gap:7px;font-weight:600}
+.sev i{width:10px;height:10px;display:inline-block;border-radius:50%;border:1px solid var(--ink2)}
+.sev.fault{color:var(--alarm-ink)}.sev.fault i{background:var(--alarm);border-color:var(--alarm)}
+.sev.warning{color:var(--warn-ink)}.sev.warning i{background:var(--warn-bg);border-color:var(--warn-edge)}
 
-/* Ask */
-.chatlog{height:220px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:2px 2px 6px}
-.msg{max-width:88%;padding:8px 11px;font-size:14px;border-radius:3px;background:#fff;border:1px solid var(--rule2)}
-.msg.me{align-self:flex-end;background:#E3E8EC;border-color:#E3E8EC}
-.msg.sys{color:var(--ink2);background:transparent;border:0;padding-left:0}
-.suggest{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
-.suggest button{font-size:13px;padding:4px 10px;border:1px solid var(--rule);background:#fff;border-radius:3px;cursor:pointer;color:var(--ink)}
-.suggest button:hover{border-color:var(--ink2)}
+/* ===== Chips ===== */
+.chip{display:inline-flex;align-items:center;gap:5px;font:600 11.5px/1 var(--font);letter-spacing:.02em;padding:4px 8px;border-radius:20px;border:1px solid var(--rule);color:var(--ink2);background:var(--card2);white-space:nowrap}
+.chip.warn{background:var(--sw-bg);border-color:var(--sw-edge);color:var(--sw-ink)}
+.chip.stop{background:var(--alarm-solid);border-color:var(--alarm-solid);color:#fff}
+.chip.ok{border-color:color-mix(in srgb,var(--ok) 60%,transparent);color:var(--ok);background:color-mix(in srgb,var(--ok) 10%,transparent)}
+.chip.bad{border-color:var(--alarm);color:var(--alarm-ink);background:var(--alarm-tint)}
+.chip.acc{border-color:color-mix(in srgb,var(--accent) 55%,transparent);color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)}
+:root:not([data-theme="dark"]) .chip.acc{color:#06617A}
+
+/* ===== Ask the machine ===== */
+.chatlog{height:240px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:12px;background:color-mix(in srgb,var(--canvas) 55%,var(--panel));border:1px solid var(--rule2);border-radius:var(--r-sm);scroll-behavior:smooth}
+.msg{max-width:88%;padding:9px 13px;font-size:14.5px;line-height:1.5;border-radius:12px;background:var(--card);border:1px solid var(--rule2);animation:msgIn .3s var(--ease) both;overflow-wrap:anywhere}
+.msg.bot{align-self:flex-start;border-top-left-radius:4px}
+.msg.me{align-self:flex-end;background:var(--me);border-color:var(--me-edge);border-top-right-radius:4px}
+.msg.sys{align-self:center;text-align:center;color:var(--ink2);background:transparent;border:0;font-size:13.5px;padding:2px 8px;max-width:95%}
+.msg .body{white-space:pre-line}
+.msg .via{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.msg .why{display:block;margin-top:6px;font-size:12px;color:var(--ink3);overflow-wrap:anywhere}
+.typing{display:inline-flex;gap:4px;align-items:center;padding:3px 0}
+.typing i{width:7px;height:7px;border-radius:50%;background:var(--ink3);animation:bounce 1.1s infinite}
+.typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}
+.typing+span{margin-left:8px;font-size:13px;color:var(--ink2)}
+.suggest{display:flex;gap:6px;margin:10px 0;overflow-x:auto;scrollbar-width:none}
+.suggest::-webkit-scrollbar{display:none}
+.suggest button{flex:none;font-size:13px;padding:5px 11px;border:1px solid var(--rule);background:var(--card);border-radius:20px;cursor:pointer;color:var(--ink);transition:border-color .18s,background .18s,transform .18s}
+.suggest button:hover{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,var(--card));transform:translateY(-1px)}
 .askrow{display:flex;gap:8px}
-.askrow input{flex:1;min-width:0;font:400 15px var(--font);padding:8px 10px;border:1px solid var(--ink3);border-radius:3px;background:#fff;color:var(--ink)}
+.askrow input{flex:1;min-width:0;font:400 15px var(--font);padding:9px 12px;border:1px solid var(--rule);border-radius:var(--r-sm);background:var(--card);color:var(--ink);transition:border-color .18s,box-shadow .18s}
+.askrow input::placeholder{color:var(--ink3)}
+.askrow input:focus{outline:0;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent)}
+.ask{min-height:0}
 
-@media (max-width:1100px){
-  .grid{grid-template-columns:minmax(0,1fr);grid-template-areas:"draw" "read" "trend" "kg" "wo" "ask" "log"}
+/* Models panel */
+.mlist{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.mlist li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;padding:10px 12px;background:var(--card);border:1px solid var(--rule2);border-radius:var(--r-sm)}
+.mlist b{font-size:14.5px;font-weight:600}
+.mlist small{grid-column:1;font-size:13px;color:var(--ink2);overflow-wrap:anywhere}
+.mlist .chip{grid-row:1/3;grid-column:2}
+.routes{margin:14px 0 0;padding:0;list-style:none;display:grid;gap:6px;font-size:13.5px;color:var(--ink2)}
+.routes b{color:var(--ink);font-weight:600}
+.spinner{display:inline-block;width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .8s linear infinite;vertical-align:-1px}
+
+/* ===== Camera and safety ===== */
+.camview{position:relative;width:100%;background:var(--camview);aspect-ratio:16/9;max-height:440px;border-radius:var(--r-sm);overflow:hidden}
+.camview video,.camview img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.camview canvas{position:absolute;inset:0;width:100%;height:100%}
+.camview.scanning::after{content:"";position:absolute;left:0;right:0;top:0;height:28%;pointer-events:none;background:linear-gradient(180deg,transparent,rgba(69,199,230,.10) 85%,rgba(69,199,230,.45));animation:scan 3.2s linear infinite}
+.camlive{position:absolute;top:10px;left:10px;z-index:2;display:none;align-items:center;gap:6px;padding:3px 9px;border-radius:20px;background:rgba(8,16,27,.72);color:#fff;font:600 12px var(--font)}
+.camview.scanning .camlive{display:inline-flex}
+.camlive i{width:7px;height:7px;border-radius:50%;background:#FF5C6E;animation:pulse 1.4s infinite}
+.camempty{position:absolute;inset:0;display:grid;place-items:center;color:#C9D1D8;font-size:14px;text-align:center;padding:24px;line-height:1.5}
+.camctl{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin-top:10px}
+.camctl select{font:500 14px var(--font);padding:6px 8px;border:1px solid var(--rule);border-radius:var(--r-sm);background:var(--card);color:var(--ink);max-width:220px}
+.camctl .check{display:flex;gap:6px;align-items:center;font-size:14px;cursor:pointer}
+.camctl .check input{accent-color:var(--accent);width:15px;height:15px}
+.motor{display:flex;align-items:center;gap:12px;font:600 18px var(--font);padding:10px 14px;border:1.5px solid var(--rule);border-radius:var(--r-sm);background:var(--card);transition:background .3s,border-color .3s}
+.motor small{display:block;font:400 13px var(--font);margin-top:2px;color:inherit;opacity:.85}
+.motor .fanicon{flex:none;color:var(--ok)}
+.motor .fanicon g{transform-origin:12px 12px;animation:spin 1s linear infinite}
+.motor.stopped .fanicon g,.motor.pending .fanicon g{animation-duration:3s}
+.motor.stopped .fanicon g{animation:none}
+.motor.stopped{background:var(--alarm-solid);border-color:var(--alarm-solid);color:#fff}
+.motor.stopped .fanicon{color:#fff}
+.motor.pending{background:var(--sw-bg);border-color:var(--sw-edge);color:var(--sw-ink)}
+.motor.pending .fanicon{color:currentColor}
+.lights{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0}
+.lights div{background:var(--card);border:1px solid var(--rule2);border-radius:var(--r-sm);padding:7px 10px;transition:background .25s,border-color .25s}
+.lights div.l-warning{background:var(--warn-tint);border-color:var(--warn-edge)}
+.lights div.l-alarm{background:var(--alarm-tint);border:1.5px solid var(--alarm);animation:pulse 1.4s infinite}
+.lights dt{font-size:12px;color:var(--ink2);display:flex;align-items:center;gap:6px}
+.lights dt::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--ok)}
+.lights div.l-warning dt::before{background:var(--warn-edge)}
+.lights div.l-alarm dt::before{background:var(--alarm)}
+.lights dd{margin:2px 0 0;font-weight:600;font-size:15px}
+.lights div.l-warning dd{color:var(--warn-ink)}
+.lights div.l-alarm dd{color:var(--alarm-ink)}
+.safe{gap:12px}
+.safe>.btn{align-self:flex-start}
+.safe>h2,.safe>h3{margin-bottom:0}
+.modelnote{margin:0;font-size:13px;color:var(--ink2)}
+.sevents{list-style:none;margin:0;padding:0;display:grid;gap:6px;max-height:230px;overflow-y:auto}
+.sevents li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:3px 10px;align-items:center;background:var(--card);border:1px solid var(--rule2);border-left:3px solid var(--ink3);border-radius:var(--r-sm);padding:7px 10px;font-size:14px;animation:rise .35s var(--ease) both;transition:transform .18s,border-color .18s}
+.sevents li:hover{transform:translateX(2px)}
+.sevents li.lv-warning{border-left-color:var(--warn-edge)}
+.sevents li.lv-alarm{border-left-color:var(--alarm)}
+.sevents li.muted{display:block;border-left-color:var(--rule2)}
+.sevents time{font:500 13px var(--num);color:var(--ink2);white-space:nowrap;min-width:5.9em}
+.sevents .ttl{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sevents .tags{display:flex;gap:5px}
+.sevents p{grid-column:2/-1;margin:2px 0 0;font-size:13px;line-height:1.45;color:var(--ink2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
+.sevents p.open{-webkit-line-clamp:unset}
+.sevents .src{grid-column:2/-1;font-size:12px;color:var(--ink3)}
+
+/* ===== Footer ===== */
+.foot{display:flex;flex-wrap:wrap;gap:6px 18px;justify-content:space-between;margin-top:16px;font-size:12px;color:var(--ink3)}
+
+/* ===== Motion ===== */
+@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes drop{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+@keyframes pop{from{opacity:0;transform:translateX(-8px) scale(.96)}to{opacity:1;transform:none}}
+@keyframes msgIn{from{opacity:0;transform:translateY(6px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes ping{0%{transform:scale(1);opacity:.8}80%,100%{transform:scale(2.6);opacity:0}}
+@keyframes pulse{50%{opacity:.6}}
+@keyframes glow{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--alarm) 55%,transparent)}100%{box-shadow:0 0 0 12px transparent}}
+@keyframes bounce{0%,60%,100%{transform:translateY(0);opacity:.5}30%{transform:translateY(-4px);opacity:1}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes scan{from{transform:translateY(-100%)}to{transform:translateY(360%)}}
+@keyframes march{to{background-position:25.5px 0}}
+
+/* ===== Responsive ===== */
+@media (max-width:1099px){
+  .grid[data-tab="camera"] .camcol{display:flex}
+}
+@media (max-width:900px){
+  .simbody{grid-template-columns:minmax(0,1fr)}.simctl{grid-template-columns:minmax(0,1fr)}
+  .strip{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .strip div:nth-child(4){border-left:0}
+  .strip div:nth-child(n+4){border-top:1px solid var(--rule2)}
+  .tabs .keys{display:none}
 }
 @media (max-width:760px){
-  .wrap{padding:12px 14px 32px}
-  .meta{margin-left:0;gap:18px}
+  .wrap{padding:10px 14px 24px}
+  .meta .opt,.viewbar .hint,.themetxt,.lbl3d i{display:none}
+  .lbl3d{padding:3px 7px 4px}.lbl3d b{font-size:14px}
+  .tabs{margin:0 -14px;padding:0 14px}
+  .meta{margin-left:0;gap:16px}
+  .ctl{flex-wrap:wrap}
   .trend-row{grid-template-columns:minmax(0,1fr)}
-  .alarm{grid-template-columns:minmax(0,1fr)}
-  .tb dl{grid-template-columns:repeat(2,auto)}
-  .tb dl div:nth-child(3){border-left:0}
-  .tb dl div:nth-child(n+3){border-top:1px solid var(--ink)}
+  .alarm{grid-template-columns:auto minmax(0,1fr)}
+  .alarm .act,.alarm .right{grid-column:2}
   .drawwrap{overflow-x:auto}
   .drawwrap svg{min-width:640px}
   .chain{flex-direction:column}
-  .arrow{padding:2px 0 2px 18px;transform:rotate(90deg);width:20px}
+  .chain.mini{flex-direction:row}
+  .chain:not(.mini) .arrow{padding:2px 0 2px 18px;transform:rotate(90deg);width:20px}
+  .health b{font-size:60px}
+  .tab{padding:10px 11px 11px;font-size:14px}
+}
+@media (max-width:520px){
+  #simFault{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+  #simFault button{border-left:0;border-top:1px solid var(--rule)}
+  #simFault button:nth-child(-n+3){border-top:0}
+  #simFault button:not(:nth-child(3n+1)){border-left:1px solid var(--rule)}
+  .camctl select{max-width:100%}
+  .strip{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .strip div:nth-child(odd){border-left:0}.strip div:nth-child(4){border-left:1px solid var(--rule2)}
+  .strip div:nth-child(n+3){border-top:1px solid var(--rule2)}
+  .sevents li{grid-template-columns:auto minmax(0,1fr)}
+  .sevents .tags{grid-column:2}
 }
 @media (prefers-reduced-motion:reduce){
-  .alarm.unack{animation:none}
-  *{transition:none!important}
+  *,*::before,*::after{animation:none!important;transition:none!important}
 }
+*{scrollbar-width:thin;scrollbar-color:var(--rule) transparent}
 </style>
 </head>
 <body>
@@ -221,35 +537,111 @@ td.t{font:500 15px var(--num);white-space:nowrap}
 
 <header class="bar">
   <div class="asset">
-    <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="15" fill="none" stroke="#1C252E" stroke-width="1.6"/><circle cx="17" cy="17" r="5" fill="none" stroke="#1C252E" stroke-width="1.6"/><path d="M17 0v34M0 17h34" stroke="#8B949D" stroke-width="1" stroke-dasharray="6 2 1.5 2"/></svg>
-    <div><h1>Rotating rig M1</h1><p>Condition monitor</p></div>
+    <svg class="logo" width="36" height="36" viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="15" fill="none" stroke="currentColor" stroke-width="1.6"/><g class="rot"><circle cx="17" cy="17" r="5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M17 3.5v8M17 22.5v8M3.5 17h8M22.5 17h8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></g></svg>
+    <div><h1>Rotating rig M1</h1><p>Motor, shaft, two bearings and disc · digital twin</p></div>
   </div>
   <div id="state" class="state">Waiting for data</div>
   <dl class="meta">
     <div><dt>Link</dt><dd id="link" class="link"><i class="dot"></i><span id="linkTxt">Connecting</span></dd></div>
+    <div class="opt"><dt>Sampling</dt><dd id="rate">—</dd></div>
     <div><dt>Last sample</dt><dd id="lastPacket">—</dd></div>
     <div><dt>Speed limit</dt><dd id="limitTop">—</dd></div>
   </dl>
-  <button class="btn" id="resetBtn" type="button">Clear trends</button>
+  <div class="ctl">
+    <div class="seg" id="modeSeg" role="group" aria-label="Data source">
+      <button type="button" data-mode="live" aria-pressed="true">Live data</button>
+      <button type="button" data-mode="sim" aria-pressed="false">Simulation</button>
+    </div>
+    <button class="btn" id="themeBtn" type="button" title="Switch between light and dark (D)">Dark mode</button>
+    <button class="btn icon" id="fsBtn" type="button" title="Full screen (F)" aria-label="Full screen"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M1 5V1h4M11 1h4v4M15 11v4h-4M5 15H1v-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
+  </div>
 </header>
+
+<nav class="tabs" id="tabs" role="tablist" aria-label="Dashboard sections">
+  <button class="tab" role="tab" type="button" data-tab="overview" aria-selected="true">Overview</button>
+  <button class="tab" role="tab" type="button" data-tab="trends" aria-selected="false">Trends and spectrum</button>
+  <button class="tab" role="tab" type="button" data-tab="diag" aria-selected="false">Diagnostics <span class="tbadge" id="tbDiag" hidden></span></button>
+  <button class="tab" role="tab" type="button" data-tab="camera" aria-selected="false">Camera and safety <span class="tbadge" id="tbCam" hidden></span></button>
+  <button class="tab" role="tab" type="button" data-tab="assistant" aria-selected="false">Ask the machine</button>
+  <span class="tab-ink" id="tabInk" aria-hidden="true"></span>
+  <span class="keys">Keys <kbd>1</kbd>–<kbd>5</kbd> tabs · <kbd>D</kbd> theme · <kbd>F</kbd> full screen</span>
+</nav>
+
+<div id="safetyBanner" class="sbanner" role="alert" hidden>
+  <div class="stripes" aria-hidden="true"></div>
+  <div class="txt"><strong id="sbTitle">Safety stop</strong><span id="sbText"></span></div>
+  <button class="btn" id="sbReset" type="button">Reset safety stop</button>
+</div>
 
 <div id="alarm" class="alarm" role="alert" hidden>
   <div><strong id="alarmTitle"></strong><span class="sub" id="alarmText"></span></div>
   <div class="act" id="alarmAction"></div>
   <div class="right">
     <time id="alarmAge" title="Time since the alarm was raised">00:00</time>
+    <button class="btn" id="repairBtn" type="button" title="Fake machine only: send healthy data, as if the fault was fixed" hidden>Repair</button>
     <button class="btn" id="ackBtn" type="button">Acknowledge</button>
     <span class="acked" id="ackedTxt" hidden></span>
   </div>
 </div>
 
-<main class="grid">
+<section class="simpanel" id="simPanel" aria-label="Simulation controls" hidden>
+  <div class="simhead">
+    <h2>Simulation <span class="simtag">Not live data</span></h2>
+    <span class="sum" id="simSum">—</span>
+    <button class="btn small" id="simFold" type="button" aria-expanded="true">Hide controls</button>
+  </div>
+  <div class="simbody">
+    <div>
+      <p class="lead">A physics model of the rig runs in the browser, so you can test loads and faults without touching the machine. Live data uses the backend's ML and knowledge graph instead.</p>
+      <div class="simctl">
+        <div><label for="simLoad">Load <output id="simLoadOut">100%</output></label><input type="range" id="simLoad" min="50" max="130" step="5" value="100"></div>
+        <div><label for="simSev">Fault severity <output id="simSevOut">60%</output></label><input type="range" id="simSev" min="10" max="100" step="5" value="60"></div>
+        <div class="wide"><div class="lab">Inject a fault</div>
+          <div class="seg small" id="simFault" role="group" aria-label="Fault">
+            <button type="button" data-f="none" aria-pressed="true">None</button>
+            <button type="button" data-f="imbalance" aria-pressed="false">Imbalance</button>
+            <button type="button" data-f="looseness" aria-pressed="false">Looseness</button>
+            <button type="button" data-f="bearing" aria-pressed="false">Bearing</button>
+            <button type="button" data-f="overload" aria-pressed="false">Overload</button>
+          </div></div>
+        <div><div class="lab">Time speed</div>
+          <div class="seg small" id="simSpeed" role="group" aria-label="Time speed">
+            <button type="button" data-x="1" aria-pressed="true">1×</button>
+            <button type="button" data-x="10" aria-pressed="false">10×</button>
+            <button type="button" data-x="60" aria-pressed="false">60×</button>
+          </div></div>
+        <div><div class="lab">Protection</div>
+          <label class="check"><input type="checkbox" id="simDerate" checked> Automatic speed limit</label></div>
+      </div>
+    </div>
+    <div class="forecast">
+      <h3>Next 30 minutes if nothing changes</h3>
+      <canvas id="fcChart" aria-label="Forecast of machine health for the next 30 minutes"></canvas>
+      <p id="fcText">—</p>
+    </div>
+  </div>
+</section>
 
-  <section class="sheet" aria-label="Live drawing of the rig">
-    <div class="frame">
+<main class="grid" id="grid" data-tab="overview">
+
+  <section class="sheet" data-in="overview" aria-label="Digital twin of the rig">
+    <div class="frame" id="frame">
+      <div class="viewbar">
+        <div class="seg small" id="viewSeg" role="group" aria-label="View">
+          <button type="button" data-view="3d" aria-pressed="false">3D model</button>
+          <button type="button" data-view="drawing" aria-pressed="true">Drawing</button>
+        </div>
+        <span class="simtag">Simulation</span>
+        <div class="seg small" id="fakeSeg" role="group" aria-label="Fake machine" title="Test rig only: replay healthy data, as if the fault was fixed" hidden>
+          <button type="button" data-rep="0" aria-pressed="true">Fault</button>
+          <button type="button" data-rep="1" aria-pressed="false">Repaired</button>
+        </div>
+        <span class="hint" id="hint3d" hidden>Drag to rotate · scroll to zoom · double-click to reset · faulty part highlighted</span>
+      </div>
+      <div id="view3d"><div class="fallback" id="fallback3d">Loading 3D model… If this stays, check that dashboard/vendor/ has the Three.js files.</div></div>
       <div class="drawwrap"><svg id="drawing" viewBox="0 0 800 290" role="img" aria-label="Side view of the rig with live values on each component">
         <defs>
-          <pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" stroke="#8B949D" stroke-width="1"/></pattern>
+          <pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" style="stroke:var(--ink3)" stroke-width="1"/></pattern>
         </defs>
         <g id="rig">
           <line class="centerline" x1="36" y1="190" x2="640" y2="190"/>
@@ -277,7 +669,7 @@ td.t{font:500 15px var(--num);white-space:nowrap}
           </g>
           <rect class="part" data-node="comp:disc" x="452" y="128" width="16" height="124" rx="2"/>
           <rect class="part" data-node="sensor:rpm" x="478" y="234" width="14" height="28"/>
-          <g id="dirArrow"><path class="dir" d="M620 172 A18 18 0 1 1 620 208"/><path d="M620 208l7 -6l-1 9z" fill="#1C252E"/></g>
+          <g id="dirArrow"><path class="dir" d="M620 172 A18 18 0 1 1 620 208"/><path d="M620 208l7 -6l-1 9z" style="fill:var(--ink)"/></g>
           <g>
             <rect class="part" data-node="comp:bearing_nde" x="546" y="248" width="72" height="14"/>
             <rect class="part" data-node="comp:bearing_nde" x="560" y="160" width="44" height="88" rx="3"/>
@@ -308,25 +700,25 @@ td.t{font:500 15px var(--num);white-space:nowrap}
             <circle class="part" data-node="comp:disc" cx="718" cy="184" r="46"/>
             <circle class="part" cx="718" cy="184" r="11"/>
             <circle class="part" cx="718" cy="152" r="4"/><circle class="part" cx="750" cy="184" r="4"/><circle class="part" cx="718" cy="216" r="4"/><circle class="part" cx="686" cy="184" r="4"/>
-            <rect x="714" y="141" width="8" height="5" fill="#1C252E"/>
+            <rect x="714" y="141" width="8" height="5" style="fill:var(--ink)"/>
           </g>
           <text class="view-label" x="718" y="258" text-anchor="middle">Disc, end view</text>
           <text class="note" x="718" y="274" text-anchor="middle">rotation slowed for display</text>
         </g>
       </svg></div>
-      <div class="tb">
-        <dl>
-          <div><dt>Asset</dt><dd>M1</dd></div>
-          <div><dt>Source</dt><dd id="src">—</dd></div>
-          <div><dt>Samples</dt><dd id="samples">0</dd></div>
-          <div><dt>Uptime</dt><dd id="uptime">—</dd></div>
-        </dl>
-      </div>
     </div>
+    <dl class="strip">
+      <div><dt>Asset</dt><dd>M1</dd></div>
+      <div><dt>Rated speed</dt><dd class="num">2,850 rpm</dd></div>
+      <div><dt>Arduino board</dt><dd id="hwTxt" title="Temperature and humidity from the DHT11 on the board">not connected</dd></div>
+      <div><dt>Source</dt><dd id="src">—</dd></div>
+      <div><dt>Samples</dt><dd id="samples" class="num">0</dd></div>
+      <div><dt>Uptime</dt><dd id="uptime" class="num">—</dd></div>
+    </dl>
   </section>
 
-  <section class="panel read" aria-label="Health and diagnosis">
-    <h2>Machine health</h2>
+  <section class="panel read" data-in="overview diag" aria-label="Health and diagnosis">
+    <h2>Machine health <small id="healthWhen"></small></h2>
     <div class="health live-value"><b id="healthNum">—</b><span>of 100</span></div>
     <div class="scale" aria-hidden="true">
       <div class="zones"><i class="z-alarm" id="zA"></i><i class="z-warn" id="zW"></i><i class="z-ok" id="zO"></i></div>
@@ -341,41 +733,84 @@ td.t{font:500 15px var(--num);white-space:nowrap}
     <p class="diag-text" id="diagText"></p>
     <dl class="kv">
       <dt>Classifier output</dt><dd id="faultType">—</dd>
-      <dt>Confidence</dt><dd id="rfConf" class="num">—</dd>
+      <dt class="ov-hide">Confidence</dt><dd id="rfConf" class="num ov-hide">—</dd>
       <dt>Speed limit</dt><dd id="limitTxt">—</dd>
     </dl>
+    <div class="ov-only" style="margin-top:14px"><ol class="chain mini" id="kgMini"></ol></div>
 
-    <hr class="rule">
-    <h3>What the model is reacting to</h3>
-    <div class="symptoms" id="symptoms"><p class="muted">No feature is outside its baseline.</p></div>
+    <hr class="rule ov-hide">
+    <h3 class="ov-hide">What the model is reacting to</h3>
+    <div class="symptoms ov-hide" id="symptoms"><p class="muted">No feature is outside its baseline.</p></div>
   </section>
 
-  <section class="panel trends" aria-label="Trends and spectrum">
-    <h2>Trends <small>last 9 seconds at 10 samples per second</small></h2>
+  <div class="camcol" data-in="overview camera">
+    <section class="panel cam" aria-label="Camera">
+      <h2>Camera <small id="camNote">Detection runs on this device</small></h2>
+      <div class="camview" id="camBox">
+        <span class="camlive"><i></i><span id="camLiveTxt">Live · laptop camera</span></span>
+        <video id="camVideo" playsinline muted></video>
+        <img id="phoneImg" alt="Phone camera view" hidden>
+        <canvas id="camOverlay"></canvas>
+        <div class="camempty" id="camEmpty"><div>Camera is off.<br>Start it, then use <b>Set danger zone</b> to drag a box around the fan.</div></div>
+      </div>
+      <div class="camctl">
+        <select id="camSource" aria-label="Camera"><option value="">Laptop camera</option><option value="phone">Phone camera</option></select>
+        <button class="btn" id="camStart" type="button">Start camera</button>
+        <button class="btn" id="camZone" type="button">Set danger zone</button>
+        <label class="check ov-hide"><input type="checkbox" id="detHands" checked> Hands</label>
+        <label class="check ov-hide"><input type="checkbox" id="detFire" checked> Fire and smoke</label>
+      </div>
+    </section>
+
+    <section class="panel safe" aria-label="Safety">
+      <h2>Safety <small id="safeLink"></small></h2>
+      <dl class="lights">
+        <div id="lHandBox"><dt>Hand</dt><dd id="lHand">Clear</dd></div>
+        <div id="lFireBox"><dt>Fire</dt><dd id="lFire">Clear</dd></div>
+        <div id="lSmokeBox"><dt>Smoke</dt><dd id="lSmoke">Clear</dd></div>
+      </dl>
+      <div class="motor" id="motorState"><svg class="fanicon" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><g><path d="M12 12c0-4 1-7 4-7s2 4-4 7zM12 12c4 0 7 1 7 4s-4 2-7-4zM12 12c0 4-1 7-4 7s-2-4 4-7zM12 12c-4 0-7-1-7-4s4-2 7 4z" fill="currentColor"/></g></svg><div id="motorTxt">Motor running<small>No safety stop</small></div></div>
+      <p class="modelnote ov-hide" id="modelNote">Models load when the camera starts.</p>
+      <button class="btn ov-hide" id="safeReset" type="button" disabled>Reset safety stop</button>
+      <h3 class="ov-hide">Recent safety events</h3>
+      <ol class="sevents" id="safeEvents"><li class="muted">No safety events yet.</li></ol>
+      <h3 class="ov-hide">How the safety stop works</h3>
+      <ol class="howto ov-hide">
+        <li><b>Edge AI</b> on this device watches the danger zone: MediaPipe for hands, YOLOv8 for fire and smoke.</li>
+        <li>An alarm needs <b>two hits in a row</b>, so one odd frame cannot stop the machine.</li>
+        <li>The backend <b>latches the stop</b>; the machine reads /safety/command and spins down.</li>
+        <li>A possible fire is <b>double-checked by NVIDIA vision</b> from one snapshot.</li>
+        <li>Reset is refused while the camera <b>still sees the hazard</b>.</li>
+      </ol>
+    </section>
+  </div>
+
+  <section class="panel trends" data-in="overview trends" aria-label="Trends and spectrum">
+    <h2>Trends <small>last 9 seconds · dashed lines are the warning and alarm limits</small><button class="btn small ov-hide" id="resetBtn" type="button">Clear trends</button></h2>
     <div class="trend-row">
-      <div class="trend"><header><h3>Vibration, RMS</h3><b id="rmsValue" class="live-value">—</b></header><canvas id="rmsChart" aria-label="RMS vibration trend"></canvas><p id="rmsLim"></p></div>
-      <div class="trend"><header><h3>Kurtosis</h3><b id="kurValue" class="live-value">—</b></header><canvas id="kurChart" aria-label="Kurtosis trend"></canvas><p id="kurLim"></p></div>
-      <div class="trend"><header><h3>Motor current</h3><b id="curValue" class="live-value">—</b></header><canvas id="curChart" aria-label="Motor current trend"></canvas><p id="curLim"></p></div>
+      <div class="trend"><header><h3>Vibration, RMS</h3><b id="rmsValue" class="live-value">—</b></header><canvas id="rmsChart" aria-label="RMS vibration trend"></canvas><p id="rmsLim" class="ov-hide"></p></div>
+      <div class="trend"><header><h3>Kurtosis</h3><b id="kurValue" class="live-value">—</b></header><canvas id="kurChart" aria-label="Kurtosis trend"></canvas><p id="kurLim" class="ov-hide"></p></div>
+      <div class="trend"><header><h3>Motor current</h3><b id="curValue" class="live-value">—</b></header><canvas id="curChart" aria-label="Motor current trend"></canvas><p id="curLim" class="ov-hide"></p></div>
     </div>
-    <div class="spec">
+    <div class="spec ov-hide">
       <header><h3>Vibration spectrum</h3><b id="peakValue" class="live-value">—</b></header>
       <canvas id="specChart" aria-label="Vibration spectrum with shaft-speed markers"></canvas>
       <div class="legend"><span><b>1×</b> shaft speed <span id="oneX" class="num">—</span></span><span><b>2×</b> <span id="twoX" class="num">—</span></span><span>Shaded: bearing defect band <span id="bandTxt" class="num"></span></span></div>
     </div>
   </section>
 
-  <section class="panel kg" aria-label="Reasoning path">
+  <section class="panel kg" data-in="diag" aria-label="Reasoning path">
     <h2>Why the system thinks this <small id="pathConf"></small></h2>
     <ol class="chain" id="kgPath"></ol>
     <p class="kg-foot" id="kgFoot"></p>
   </section>
 
-  <section class="panel wo" aria-label="Work order">
+  <section class="panel wo" data-in="diag" aria-label="Work order">
     <h2>Work order</h2>
     <div id="woBody"><p class="muted">No open work order. One is raised automatically when the machine is speed-limited.</p></div>
   </section>
 
-  <section class="panel log" aria-label="Incident history">
+  <section class="panel log" data-in="diag" aria-label="Incident history">
     <h2>Incident history <small id="incCount"></small></h2>
     <div class="table-wrap"><table>
       <thead><tr><th>Started</th><th>Event</th><th>Severity</th><th>State</th></tr></thead>
@@ -383,21 +818,36 @@ td.t{font:500 15px var(--num);white-space:nowrap}
     </table></div>
   </section>
 
-  <section class="panel ask" aria-label="Ask the machine">
-    <h2>Ask the machine</h2>
+  <section class="panel ask" data-in="overview assistant" aria-label="Ask the machine">
+    <h2>Ask the machine <small id="askVia">NVIDIA cloud + local AI</small><button class="btn small ov-hide" id="chatClear" type="button">New chat</button></h2>
     <div class="chatlog" id="chatlog" aria-live="polite"><div class="msg sys">Ask about the current state, the cause of an alarm, or what to check.</div></div>
     <div class="suggest" id="suggest">
       <button type="button">Why is it speed-limited?</button>
       <button type="button">What should I check?</button>
       <button type="button">How healthy is it?</button>
+      <button type="button">Write a work order for this</button>
+      <button type="button">How do I maintain this rig?</button>
     </div>
     <form class="askrow" id="askForm" autocomplete="off">
       <input id="chatin" aria-label="Your question" placeholder="Type a question">
-      <button class="btn" type="submit">Ask</button>
+      <button class="btn primary" type="submit">Ask</button>
     </form>
   </section>
 
+  <section class="panel models" data-in="assistant" aria-label="AI models">
+    <h2>AI models <button class="btn small" id="llmTest" type="button">Test models</button></h2>
+    <ul class="mlist" id="mList"><li><div><b>Checking…</b><small>Asking the backend which models are set up</small></div></li></ul>
+    <ul class="routes">
+      <li><b>Live-data questions</b> are answered straight from the twin's readings.</li>
+      <li><b>Explanations</b> go to an NVIDIA cloud model (picked automatically from the ones NVIDIA serves today), with local Qwen3 as the offline backup.</li>
+      <li><b>Work orders and deep questions</b> go to NVIDIA first.</li>
+      <li><b>Possible fire</b> on camera is double-checked by NVIDIA vision.</li>
+      <li>The AI only explains. Speed limits and safety stops are made by fixed rules.</li>
+    </ul>
+  </section>
+
 </main>
+<footer class="foot"><span>Vyuha · Eng Next 2026 · Arduino UNO Q digital twin</span><span>Edge AI on the camera feed · knowledge-graph diagnosis · LLM explanations</span></footer>
 </div>
 
 <script>
@@ -423,7 +873,13 @@ const FALLBACK_LABELS = {
   'act:derate':'limit speed','act:inspect':'inspect bearing','act:lubricate':'schedule lubrication'
 };
 const TYPE = { sym:'Symptom', comp:'Component', fault:'Fault', act:'Action', sensor:'Sensor' };
-const COL = { ink:'#1C252E', ink2:'#55606B', ink3:'#8B949D', rule:'#DDE2E6', trace:'#1D4E89', warn:'#B98200', alarm:'#B3142B', band:'#ECEFF1' };
+const COL = {};
+function loadColors(){
+  const cs = getComputedStyle(document.documentElement), v = n => cs.getPropertyValue(n).trim();
+  Object.assign(COL, { ink:v('--ink'), ink2:v('--ink2'), ink3:v('--ink3'), rule:v('--grid'), trace:v('--trace'),
+    warn:v('--warn-line'), alarm:v('--alarm'), band:v('--band'), fcAlarm:v('--fc-alarm'), fcWarn:v('--fc-warn') });
+}
+loadColors();
 const CANVAS_FONT = '500 11px Barlow, Bahnschrift, "Segoe UI", sans-serif';
 
 const $ = id => document.getElementById(id);
@@ -435,9 +891,12 @@ const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /* ---------- limits: fixed from CFG or learned from healthy data ---------- */
 const learned = {}, learnBuf = { rms:[], kurtosis:[], current:[] };
-const limitsFor = key => Array.isArray(CFG.limits[key]) ? CFG.limits[key] : (learned[key] || null);
+const SIM_LIMITS = { rms:[0.092, 0.134], kurtosis:[4.0, 6.0], current:[0.90, 1.09] };
+const limitsFor = key => Array.isArray(CFG.limits[key]) ? CFG.limits[key]
+  : (typeof SIM !== 'undefined' && SIM.on) ? SIM_LIMITS[key] : (learned[key] || null);
 function learn(key, v){
   if (Array.isArray(CFG.limits[key]) || learned[key] || S.status !== 'healthy' || v == null || isNaN(v)) return;
+  if (S.d && S.d.source === 'simulation') return;
   const b = learnBuf[key]; b.push(v);
   if (b.length >= CFG.learnSamples){
     const m = b.reduce((a, x) => a + x, 0) / b.length;
@@ -450,7 +909,7 @@ function limitText(){
   const unit = { rms:' g', kurtosis:'', current:' A' };
   [['rms','rmsLim'],['kurtosis','kurLim'],['current','curLim']].forEach(([k, id]) => {
     const l = limitsFor(k);
-    $(id).textContent = l ? `Warning ${niceNum(l[0])}${unit[k]}, alarm ${niceNum(l[1])}${unit[k]}${Array.isArray(CFG.limits[k]) ? '' : ' (learned)'}`
+    $(id).textContent = l ? `Warning ${niceNum(l[0])}${unit[k]}, alarm ${niceNum(l[1])}${unit[k]}${Array.isArray(CFG.limits[k]) ? '' : (typeof SIM !== 'undefined' && SIM.on) ? ' (simulation)' : ' (learned)'}`
       : `Learning the normal range (${learnBuf[k].length} of ${CFG.learnSamples} samples)`;
   });
 }
@@ -506,7 +965,16 @@ function partsFor(id){
 }
 
 const S = { status:null, d:null, rpm:0, packets:0, lastRecv:0, alarmSince:null, acked:false, ackedAt:null,
-  series:{ rms:[], kurtosis:[], current:[] }, peaks:[], wo:null, woKey:'', kgKey:'' };
+  series:{ rms:[], kurtosis:[], current:[] }, peaks:[], wo:null, woKey:'', kgKey:'', times:[], openInc:0 };
+
+/* small counters on the tabs, so an alarm is visible from any tab */
+function badges(){
+  const b = $('tbDiag'), bad = S.status && S.status !== 'healthy';
+  const n = Math.max(S.openInc || 0, bad ? 1 : 0);
+  b.hidden = !n; b.textContent = n; b.className = 'tbadge' + (S.status === 'fault' ? ' hot' : '');
+  const c = $('tbCam'), lv = typeof SAFE === 'undefined' ? 'clear' : SAFE.stopped ? 'stop' : ['hand', 'fire', 'smoke'].map(lightLevel).sort((x, y) => LEVEL_RANK[y] - LEVEL_RANK[x])[0];
+  c.hidden = lv === 'clear'; c.textContent = lv === 'stop' ? 'STOP' : lv === 'alarm' ? '!' : '•'; c.className = 'tbadge' + (lv === 'stop' || lv === 'alarm' ? ' hot' : '');
+}
 
 /* ---------- canvas ---------- */
 function fit(c){
@@ -541,9 +1009,14 @@ function drawTrend(id, key){
   g.textAlign = 'right'; g.fillText('now', L + pw, h - 3);
   if (data.length < 2) return;
   const off = CFG.windowSize - data.length;
-  g.strokeStyle = COL.trace; g.lineWidth = 1.75; g.lineJoin = 'round'; g.beginPath();
-  data.forEach((v, i) => i ? g.lineTo(X(i + off), Y(v)) : g.moveTo(X(i + off), Y(v))); g.stroke();
   const lv = data[data.length - 1], z = zoneOf(lv, lim);
+  const lineCol = z === 'fault' ? COL.alarm : z === 'warning' ? COL.warn : COL.trace;
+  g.beginPath(); data.forEach((v, i) => i ? g.lineTo(X(i + off), Y(v)) : g.moveTo(X(i + off), Y(v)));
+  g.lineTo(X(CFG.windowSize - 1), T + ph); g.lineTo(X(off), T + ph); g.closePath();
+  const grad = g.createLinearGradient(0, T, 0, T + ph); grad.addColorStop(0, lineCol + '38'); grad.addColorStop(1, lineCol + '00');
+  g.fillStyle = grad; g.fill();
+  g.strokeStyle = lineCol; g.lineWidth = 1.9; g.lineJoin = 'round'; g.beginPath();
+  data.forEach((v, i) => i ? g.lineTo(X(i + off), Y(v)) : g.moveTo(X(i + off), Y(v))); g.stroke();
   g.fillStyle = z === 'fault' ? COL.alarm : z === 'warning' ? COL.warn : COL.trace;
   g.beginPath(); g.arc(X(CFG.windowSize - 1), Y(lv), 3.5, 0, Math.PI * 2); g.fill();
 }
@@ -598,7 +1071,8 @@ function renderAlarm(d){
   box.hidden = false;
   box.className = 'alarm ' + st + (S.acked ? '' : ' unack');
   const fault = d.ml && d.ml.rf_fault ? d.ml.rf_fault : 'abnormal behaviour';
-  $('alarmTitle').textContent = (st === 'fault' ? 'Alarm: ' : 'Warning: ') + fault;
+  const word = st === 'fault' ? 'alarm' : 'warning';
+  $('alarmTitle').textContent = (d.source === 'simulation' ? 'Simulated ' + word : cap(word)) + ': ' + fault;
   $('alarmText').textContent = d.diagnosis || '';
   $('alarmAction').textContent = d.action_taken
     ? `Speed limited to ${CFG.speedByLevel[d.action_taken.level] ?? '—'}%. Reason: ${d.action_taken.reason || 'protect the machine'}`
@@ -623,11 +1097,25 @@ function buildScale(){
 function renderHealth(d){
   const hv = Math.max(0, Math.min(100, d.health ?? 0));
   const z = hv < CFG.health.alarm ? 'fault' : hv < CFG.health.warn ? 'warning' : '';
-  const el = $('healthNum'); el.textContent = Math.round(hv); el.className = z;
+  const el = $('healthNum'); tweenNum(el, hv); el.className = z;
+  $('healthWhen').textContent = d.source === 'simulation' ? 'simulated' : d.source ? 'from ' + d.source : '';
   $('marker').style.left = hv + '%';
-  $('healthNote').textContent = z === 'fault' ? 'Below the alarm limit. Keep the speed limit until the work order is closed.'
+  $('healthNote').textContent = SAFE.stopped ? 'The machine is stopped by the safety system, not by a fault. Clear the area and reset the stop to run again.'
+    : z === 'fault' ? 'Below the alarm limit. Keep the speed limit until the work order is closed.'
     : z === 'warning' ? 'Below the warning limit. The trend is being watched under reduced load.'
+    : d.action_taken && S.status !== 'healthy' ? 'Looks normal only because the speed limit is holding the fault down. Fix the fault before running at full speed.'
     : 'Inside the normal band. No action needed.';
+}
+
+/* numbers glide to their new value instead of jumping */
+function tweenNum(el, to){
+  const from = el._v ?? to; el._v = to;
+  if (reduceMotion || Math.abs(to - from) < 0.5){ el.textContent = Math.round(to); return; }
+  const t0 = performance.now(), dur = 450;
+  cancelAnimationFrame(el._raf);
+  const step = t => { const k = Math.min(1, (t - t0) / dur), e = 1 - (1 - k) ** 3;
+    el.textContent = Math.round(from + (to - from) * e); if (k < 1) el._raf = requestAnimationFrame(step); };
+  el._raf = requestAnimationFrame(step);
 }
 
 /* ---------- drawing ---------- */
@@ -674,14 +1162,16 @@ function renderKG(d){
   if (key === S.kgKey) return; S.kgKey = key;
   if (!ids.length){
     $('kgPath').innerHTML = '<li><p class="muted">Nothing to explain. Every feature is inside its learned baseline.</p></li>';
+    $('kgMini').innerHTML = '<li><p class="muted">No fault, so there is no reasoning path to show.</p></li>';
     $('kgFoot').textContent = '';
     return;
   }
   const arrow = '<svg width="18" height="12" viewBox="0 0 18 12" aria-hidden="true"><path d="M0 6h15M10 1l6 5-6 5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
-  $('kgPath').innerHTML = ids.map((id, i) => {
-    const t = id.split(':')[0], cls = t === 'fault' ? 'fault' : t === 'act' ? 'action' : '';
-    return `<li>${i ? `<span class="arrow">${arrow}</span>` : ''}<div class="step ${cls}"><small>${TYPE[t] || cap(t)}</small><span>${esc(labelFor(id, d))}</span></div></li>`;
+  const html = ids.map((id, i) => {
+    const t = id.split(':')[0], cls = t === 'fault' ? (S.status === 'fault' ? 'fault' : 'warnf') : t === 'act' ? 'action' : '';
+    return `<li style="--i:${i}">${i ? `<span class="arrow">${arrow}</span>` : ''}<div class="step ${cls}" title="${esc(id)}"><small>${TYPE[t] || cap(t)}</small><span>${esc(labelFor(id, d))}</span></div></li>`;
   }).join('');
+  $('kgPath').innerHTML = html; $('kgMini').innerHTML = html;
   $('kgFoot').textContent = 'Each step is a link in the rig\'s knowledge graph, so the path can be checked by hand.';
 }
 
@@ -712,15 +1202,35 @@ $('woBody').addEventListener('change', e => { if (e.target.matches('input[type=c
 /* ---------- main render ---------- */
 function push(key, v){ if (v == null || isNaN(v)) return; const s = S.series[key]; s.push(v); if (s.length > CFG.windowSize) s.shift(); }
 
+const HWS = { level:'ok', temp:null, warn:28, alarm:30 };   // board temperature, from pollHw()
+const RANK = { healthy:0, warning:1, fault:2 };
 function render(raw){
   const d = normalize(raw);
+  if (HWS.level !== 'ok'){                 // real board temperature too high: raise the machine's status
+    const hot = HWS.level === 'alarm' ? 'fault' : 'warning';
+    if ((RANK[hot] || 0) > (RANK[d.status] || 0)){
+      d.status = hot;
+      d.ml = { ...(d.ml || {}), rf_fault: 'overheating' };
+      d.diagnosis = `Board temperature ${HWS.temp} °C is above the ${HWS.level === 'alarm' ? HWS.alarm : HWS.warn} °C ${HWS.level === 'alarm' ? 'alarm' : 'warning'} limit (DHT11 on the machine).`;
+    }
+  }
   S.d = d; S.packets++; S.lastRecv = Date.now();
   const st = d.status || 'healthy';
   if (st !== S.status) onStatusChange(S.status, st);
   S.status = st; S.rpm = d.rpm || 0;
+  if (Date.now() - (S.pubAt || 0) > 500){   // the real board follows what the dashboard shows (live or simulation)
+    S.pubAt = Date.now();
+    const act = d.action_taken, lvl = act ? ((typeof act === 'object' && act.level) || 1) : 0;
+    fetch('/twin/state', { method:'POST', headers:{ 'Content-Type':'application/json' },
+      body: JSON.stringify({ status: st, level: lvl }) }).catch(() => {});
+  }
   document.body.classList.remove('stale');
 
-  const stEl = $('state'); stEl.textContent = STATE_WORD[st] || cap(st); stEl.className = 'state ' + (st === 'healthy' ? '' : st);
+  const stEl = $('state'); stEl.textContent = STATE_WORD[st] || cap(st); stEl.className = 'state ' + (st === 'healthy' ? 'ok' : st);
+  if (st !== 'healthy' && d.ml && d.ml.rf_fault && d.ml.rf_fault !== 'normal') stEl.textContent += ': ' + d.ml.rf_fault;
+  S.times.push(Date.now()); while (S.times.length && Date.now() - S.times[0] > 3000) S.times.shift();
+  badges();
+  if (SAFE.stopped){ stEl.textContent = 'Safety stop'; stEl.className = 'state fault'; }
   $('lastPacket').textContent = d.ts ? new Date(d.ts * 1000).toLocaleTimeString() : new Date().toLocaleTimeString();
   $('src').textContent = cap(d.source || 'unknown');
   $('samples').textContent = S.packets.toLocaleString();
@@ -752,7 +1262,8 @@ async function loadIncidents(){
         status: String(x.status ?? (closed ? 'closed' : 'open')).toLowerCase(),
         severity: sev == null ? 'fault' : (normStatus(sev) === 'healthy' ? 'info' : normStatus(sev)) };
     });
-    $('incCount').textContent = rows.filter(r => r.status === 'open').length + ' open, ' + rows.length + ' total';
+    S.openInc = rows.filter(r => r.status === 'open').length; badges();
+    $('incCount').textContent = S.openInc + ' open, ' + rows.length + ' total';
     $('incBody').innerHTML = rows.length ? rows.sort((a, b) => b.started - a.started).map(x => {
       const dt = new Date(x.started * 1000), sev = x.severity || 'info';
       return `<tr><td class="t">${dt.toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' })}</td><td>${esc(x.fault)}</td><td><span class="sev ${esc(sev)}"><i></i>${esc(sev === 'fault' ? 'Alarm' : cap(sev))}</span></td><td>${x.status === 'open' ? '<b>Open</b>' : 'Closed'}</td></tr>`;
@@ -768,6 +1279,14 @@ function localAnswer(q){
   const t = q.toLowerCase(), f = d.features || {}, ml = d.ml || {};
   const acts = (d.kg_path || []).filter(id => id.startsWith('act:') && id !== 'act:derate').map(id => labelFor(id, d).toLowerCase());
   const syms = Object.entries(ml.symptoms || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${(k.includes(':') ? labelFor(k, d) : k).toLowerCase()} (${Math.round(v * 100)}%)`);
+  if (/work ?order|ticket|job card/.test(t)){
+    if (S.status === 'healthy' && !S.wo) return 'No work order is needed: the machine is healthy and no fault is active.';
+    const w = S.wo, fault = cap(ml.rf_fault || 'abnormal behaviour');
+    const steps = (w ? w.checks : [...acts, 'Verify lubrication state', 'Record a follow-up spectrum after the fix']).map((c, i) => `${i + 1}. ${cap(c)}`).join('\n');
+    return `Work order ${w ? w.id : ''} for rig M1: ${fault}.\nPriority: ${S.status === 'fault' ? 'High' : 'Medium'}. ${d.action_taken ? `Speed is limited to ${CFG.speedByLevel[d.action_taken.level]}% until it is closed.` : ''}\nFinding: ${d.diagnosis || 'see the diagnosis panel'}\nSteps:\n${steps}`;
+  }
+  if (/maintain|maintenance|routine|service|preventive/.test(t))
+    return 'Routine checks for this rig:\n1. Bearings: listen for noise, check temperature and lubrication.\n2. Mounting bolts: check they are tight.\n3. Shaft alignment at the coupler.\n4. Disc balance and any loose bolts on it.\n5. Motor current and temperature against normal.\n6. Keep the rig clean and the guard in place.' + (S.status !== 'healthy' ? ` Right now: ${ml.rf_fault} is active, so deal with that first.` : '');
   if (/derat|speed|limit|slow/.test(t))
     return d.action_taken ? `Speed is limited to ${CFG.speedByLevel[d.action_taken.level]}% of rated because of ${ml.rf_fault}. Reason: ${d.action_taken.reason}. The limit lifts once the features are back inside their baseline.`
       : 'There is no speed limit. The machine is running at full rated speed.';
@@ -778,19 +1297,62 @@ function localAnswer(q){
       : `${d.diagnosis} The classifier reports ${ml.rf_fault} at ${Math.round((ml.rf_conf || 0) * 100)}% confidence${syms.length ? ', driven by ' + syms.join(', ') : ''}.`;
   return `Health is ${d.health} of 100 at ${Math.round(S.rpm).toLocaleString()} rpm. Vibration ${fmt(f.rms, 3)} g rms, kurtosis ${fmt(f.kurtosis, 2)}, current ${fmt(d.current_a, 2)} A. State: ${(STATE_WORD[S.status] || S.status).toLowerCase()}.`;
 }
+const CHAT = [];   // the conversation so far, sent with each question so follow-ups make sense
+const INTRO = '<div class="msg sys">Ask about the current state, the cause of an alarm, or what to check.</div>';
+const ROUTE_WORD = { status:'Live data', explain:'Explain', deep:'Deep', identity:'About me', offtopic:'Off topic', safety:'Safety', vision:'Vision' };
+function modelWord(m){
+  const s = String(m || '');
+  if (/nvidia|meta\/|llama/i.test(s)) return 'NVIDIA · ' + s.replace(/^.*\//, '').replace(/-instruct$/, '');
+  if (!s.includes(':') && /rules|live|twin|fixed|answer|data/i.test(s)) return cap(s);
+  return 'Local · ' + s;
+}
+function typeOut(el, text, done){
+  if (reduceMotion){ el.textContent = text; done && done(); return; }
+  const words = text.split(/(\s+)/); let i = 0;
+  const step = () => {
+    i = Math.min(words.length, i + 6); el.textContent = words.slice(0, i).join('');
+    const log = $('chatlog'); log.scrollTop = log.scrollHeight;
+    if (i < words.length) setTimeout(step, 24); else done && done();
+  };
+  step();
+}
 async function ask(q){
   const log = $('chatlog');
   log.insertAdjacentHTML('beforeend', `<div class="msg me">${esc(q)}</div>`);
-  const pending = document.createElement('div'); pending.className = 'msg sys'; pending.textContent = 'Checking live data…'; log.appendChild(pending); log.scrollTop = log.scrollHeight;
-  let answer = null;
+  const box = document.createElement('div'); box.className = 'msg bot';
+  box.innerHTML = '<span class="typing"><i></i><i></i><i></i></span><span>Thinking…</span>';
+  log.appendChild(box); log.scrollTop = log.scrollHeight;
+  const slow = setTimeout(() => { const s = box.querySelector('.typing+span'); if (s) s.textContent = 'Thinking… the first answer can take up to 20 s while the model loads'; }, 4000);
+  let answer = null, meta = null;
   try {
-    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 20000);
-    const r = await fetch(CFG.askEndpoint, { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ question:q, state:S.d }), signal:ctl.signal });
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 90000);
+    const state = { ...(S.d || {}), spectrum:undefined, history:CHAT.slice(-6),
+      safety: SAFE.stopped ? { stopped:true, reason: SAFE.by ? SAFE.by.title : 'safety stop', source: SAFE.by ? SAFE.by.source : null } : { stopped:false } };
+    const r = await fetch(CFG.askEndpoint, { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ question:q, state }), signal:ctl.signal });
     clearTimeout(timer);
-    if (r.ok){ const j = await r.json(); answer = j.answer || null; }
+    if (r.ok){ const j = await r.json(); answer = j.answer || null; meta = j; }
   } catch {}
-  pending.className = 'msg'; pending.textContent = answer || localAnswer(q); log.scrollTop = log.scrollHeight;
+  clearTimeout(slow);
+  const text = (answer || localAnswer(q)).trim();
+  CHAT.push({ role:'user', content:q }, { role:'assistant', content:text });
+  while (CHAT.length > 12) CHAT.shift();
+  box.innerHTML = '<div class="body"></div><div class="via"></div>';
+  const via = box.querySelector('.via');
+  typeOut(box.querySelector('.body'), text, () => {
+    const chips = answer && meta
+      ? [meta.route ? `<span class="chip">${esc(ROUTE_WORD[meta.route] || cap(meta.route))}</span>` : '',
+         meta.model ? `<span class="chip acc">${esc(modelWord(meta.model))}</span>` : '',
+         meta.ms != null ? `<span class="chip">${((meta.ms || 0) / 1000).toFixed(1)} s</span>` : '',
+         meta.fallback ? '<span class="chip warn">fallback</span>' : ''].join('')
+      : '<span class="chip">Built-in rules</span><span class="chip warn">AI models not reachable</span>';
+    via.innerHTML = chips;
+    const why = !answer ? (meta && meta.errors && meta.errors.length ? meta.errors.join(' · ') : meta && meta.error ? meta.error : 'No reply from the backend in 90 s') : '';
+    if (why) via.insertAdjacentHTML('afterend', `<small class="why">Why: ${esc(why)}. Open the Ask the machine tab and press Test models.</small>`);
+    log.scrollTop = log.scrollHeight;
+  });
 }
+function clearChat(){ CHAT.length = 0; $('chatlog').innerHTML = INTRO; }
+$('chatClear').addEventListener('click', clearChat);
 $('askForm').addEventListener('submit', e => { e.preventDefault(); const i = $('chatin'), q = i.value.trim(); if (!q) return; i.value = ''; ask(q); });
 $('suggest').addEventListener('click', e => { if (e.target.tagName === 'BUTTON') ask(e.target.textContent); });
 
@@ -803,12 +1365,14 @@ function setLink(state, text){ $('link').className = 'link ' + state; $('linkTxt
 function connect(){
   const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
   ws.onopen = () => setLink('live', 'Live');
-  ws.onmessage = e => { try { render(JSON.parse(e.data)); } catch (err) { console.error('Bad message', err); } };
+  ws.onmessage = e => { if (SIM.on) return; try { render(JSON.parse(e.data)); } catch (err) { console.error('Bad message', err); } };
   ws.onclose = () => { setLink('down', 'Reconnecting'); setTimeout(connect, 1500); };
   ws.onerror = () => ws.close();
 }
 setInterval(() => {
   updateAge();
+  const n = S.times.filter(t => Date.now() - t <= 2000).length;
+  $('rate').textContent = n ? Math.round(n / 2) + ' / s' : '—';
   if (S.lastRecv && Date.now() - S.lastRecv > 2000){
     document.body.classList.add('stale');
     setLink('down', 'No data for ' + Math.round((Date.now() - S.lastRecv) / 1000) + ' s');
@@ -831,12 +1395,756 @@ function frame(t){
   requestAnimationFrame(frame);
 }
 
+/* ---------- safety: camera alarms and the latched safety stop ---------- */
+const SAFE = { stopped:false, by:null, at:null, active:[], events:[], backend:null, local:{}, localStop:null, msg:'' };
+const LEVEL_RANK = { clear:0, warning:1, alarm:2 };
+const SAFE_WORDS = {
+  hand:{ clear:'Clear', warning:'Approaching', alarm:'In danger zone' },
+  fire:{ clear:'Clear', warning:'Possible', alarm:'Detected' },
+  smoke:{ clear:'Clear', warning:'Possible', alarm:'Detected' }
+};
+const SOURCE_WORD = { laptop:'laptop camera', phone:'phone camera', board:'stop button on the machine' };
+
+async function pollSafety(){
+  try {
+    const r = await fetch('/safety/state', { cache:'no-store' });
+    if (!r.ok) throw new Error(r.status);
+    const j = await r.json();
+    SAFE.backend = true;
+    Object.assign(SAFE, { by:j.stopped_by, at:j.stopped_at, active:j.active || [], events:j.events || [] });
+    SAFE.stopped = !!j.stopped || !!SAFE.localStop;
+  } catch {
+    SAFE.backend = false;
+    SAFE.stopped = !!SAFE.localStop;
+    if (SAFE.localStop){ SAFE.by = SAFE.localStop; SAFE.at = SAFE.localStop.ts; }
+  }
+  renderSafety();
+}
+
+/* called by the camera module with the latest local detection status */
+function setLocalVision(st, source){
+  SAFE.local = { ...st, source };
+  // If the backend can't be reached, the browser still raises the stop locally (it just can't reach the machine)
+  if (SAFE.backend === false){
+    const kind = ['hand', 'fire', 'smoke'].find(k => st[k] === 'alarm');
+    if (kind && !SAFE.localStop){
+      const titles = { hand:'Hand in danger zone', fire:'Fire detected', smoke:'Smoke detected' };
+      SAFE.localStop = { kind, title:titles[kind], source, ts:Date.now() / 1000, level:'alarm' };
+      SAFE.events.unshift({ ...SAFE.localStop, id:'local' + Date.now() });
+    }
+    SAFE.stopped = !!SAFE.localStop;
+    if (SAFE.localStop){ SAFE.by = SAFE.localStop; SAFE.at = SAFE.localStop.ts; }
+  }
+  renderSafety();
+}
+
+function lightLevel(kind){
+  let lvl = SAFE.local && SAFE.local.running ? (SAFE.local[kind] || 'clear') : 'clear';
+  for (const e of SAFE.active) if (e.kind === kind && LEVEL_RANK[e.level] > LEVEL_RANK[lvl]) lvl = e.level;
+  return lvl;
+}
+
+function renderSafety(){
+  const by = SAFE.by, t = s => s ? new Date(s * 1000).toLocaleTimeString() : '';
+  // banner
+  const b = $('safetyBanner');
+  b.hidden = !SAFE.stopped;
+  if (SAFE.stopped && by){
+    $('sbTitle').textContent = 'Safety stop: ' + by.title;
+    $('sbText').textContent = SAFE.msg || (SAFE.backend
+      ? `Seen by the ${SOURCE_WORD[by.source] || by.source} at ${t(SAFE.at)}. The stop was sent to the machine. Clear the area, then reset.`
+      : `Seen by the ${SOURCE_WORD[by.source] || by.source}. The backend is not reachable, so the stop could not be sent to the machine.`);
+  }
+  // motor
+  const m = $('motorState'), mt = $('motorTxt'), rpm = S.rpm || 0;
+  const lim = S.d && S.d.action_taken ? CFG.speedByLevel[S.d.action_taken.level] : null;
+  if (!SAFE.stopped){ m.className = 'motor'; mt.innerHTML = (rpm < 60 && S.d ? 'Motor idle' : lim ? `Motor running at ${lim}%` : 'Motor running') + '<small>No safety stop</small>'; }
+  else if (rpm < 60){ m.className = 'motor stopped'; mt.innerHTML = `Motor stopped<small>${esc(by ? by.title : 'Safety stop')} · ${t(SAFE.at)}</small>`; }
+  else { m.className = 'motor pending'; mt.innerHTML = `Stop sent, waiting for the machine<small>Still at ${Math.round(rpm).toLocaleString()} rpm. The machine must act on /safety/command.</small>`; }
+  // lights
+  for (const [kind, id] of [['hand', 'lHand'], ['fire', 'lFire'], ['smoke', 'lSmoke']]){
+    const lvl = lightLevel(kind);
+    const conf = SAFE.local && SAFE.local.running ? (kind === 'fire' ? SAFE.local.fireConf : kind === 'smoke' ? SAFE.local.smokeConf : 0) : 0;
+    $(id).textContent = SAFE_WORDS[kind][lvl] + (kind !== 'hand' && conf >= 0.05 ? ` · ${Math.round(conf * 100)}%` : '');
+    $(id + 'Box').className = lvl === 'clear' ? '' : 'l-' + lvl;
+  }
+  $('safeLink').textContent = SAFE.backend === null ? '' : SAFE.backend ? 'Connected to backend' : 'Backend not reachable: local only';
+  $('safeReset').disabled = !SAFE.stopped; $('sbReset').disabled = !SAFE.stopped;
+  // events
+  const ev = SAFE.events.slice(0, 12);
+  const key = ev.map(e => e.id + (e.description || '')).join('|');
+  if (key !== SAFE.evKey){
+    SAFE.evKey = key;
+    const tm = s => s ? new Date(s * 1000).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit', second:'2-digit' }) : '';
+    $('safeEvents').innerHTML = ev.length ? ev.map(e => {
+      const lvl = e.level === 'warning' ? 'warning' : 'alarm';
+      const tag = lvl === 'warning' ? '<span class="chip warn">warning</span>' : '<span class="chip stop">stop</span>';
+      const ver = e.via ? '<span class="chip acc">AI checked</span>' : '';
+      return `<li class="lv-${lvl}"><time>${tm(e.ts)}</time><span class="ttl">${esc(e.title)}</span><span class="tags">${ver}${tag}</span>`
+        + `<span class="src">${esc(cap(SOURCE_WORD[e.source] || e.source || ''))}${e.via ? ' · ' + esc(e.via) : ''}</span>`
+        + (e.description ? `<p title="Click to show all">${esc(String(e.description).replace(/\s+/g, ' ').trim())}</p>` : '') + '</li>';
+    }).join('') : '<li class="muted">No safety events yet.</li>';
+  }
+  if (S.d){ const stEl = $('state'); if (SAFE.stopped){ stEl.textContent = 'Safety stop'; stEl.className = 'state fault'; } }
+  badges();
+}
+$('safeEvents').addEventListener('click', e => { if (e.target.tagName === 'P') e.target.classList.toggle('open'); });
+
+async function resetSafety(){
+  const active = ['hand', 'fire', 'smoke'].find(k => SAFE.local && SAFE.local.running && SAFE.local[k] === 'alarm');
+  if (active){ SAFE.msg = 'Cannot reset yet: the camera still sees the hazard. Clear the area first.'; renderSafety(); setTimeout(() => { SAFE.msg = ''; renderSafety(); }, 4000); return; }
+  SAFE.localStop = null;
+  try {
+    const r = await fetch('/safety/reset', { method:'POST' });
+    if (r.status === 409){ SAFE.msg = (await r.json()).detail; setTimeout(() => { SAFE.msg = ''; renderSafety(); }, 4000); }
+  } catch {}
+  await pollSafety();
+}
+$('safeReset').addEventListener('click', resetSafety);
+$('sbReset').addEventListener('click', resetSafety);
+setInterval(pollSafety, 500);
+
+/* ---------- simulation: a physics model of the rig, run in the browser ---------- */
+const SIM = { on:false, timer:null, load:1, fault:'none', sev:0.6, scale:1, autoDerate:true, st:null, simTime:0, fcAt:0 };
+const SIM_LABELS = {
+  'sym:high_1x':'High 1× speed peak', 'sym:high_2x':'High 2× speed peak', 'sym:high_rms':'High vibration RMS',
+  'sym:high_kurtosis':'Impulsive vibration', 'sym:bearing_band':'Energy in bearing band',
+  'sym:high_current':'High motor current', 'sym:temp_rise':'Motor temperature rising',
+  'comp:disc':'Disc', 'comp:mount':'Base mount', 'comp:bearing_de':'Drive-end bearing', 'comp:motor':'Motor',
+  'fault:imbalance':'Imbalance', 'fault:looseness':'Mechanical looseness', 'fault:bearing':'Bearing defect', 'fault:overload':'Overload',
+  'act:derate':'Limit speed', 'act:rebalance':'Rebalance the disc', 'act:tighten':'Tighten mounting bolts',
+  'act:inspect':'Inspect drive-end bearing', 'act:reduce_load':'Reduce the load'
+};
+const SIM_PATHS = {
+  imbalance:['sym:high_1x','sym:high_rms','comp:disc','fault:imbalance','act:derate','act:rebalance'],
+  looseness:['sym:high_2x','sym:high_rms','comp:mount','fault:looseness','act:derate','act:tighten'],
+  bearing:['sym:high_kurtosis','sym:bearing_band','comp:bearing_de','fault:bearing','act:derate','act:inspect'],
+  overload:['sym:high_current','sym:temp_rise','comp:motor','fault:overload','act:derate','act:reduce_load']
+};
+const SPEED_OF = lvl => lvl === 2 ? (CFG.speedByLevel[2] ?? 62) / 100 : lvl === 1 ? (CFG.speedByLevel[1] ?? 84) / 100 : 1;
+const gauss = () => { let s = 0; for (let i = 0; i < 6; i++) s += Math.random(); return (s - 3) / 1.22; };
+const clampN = v => Math.max(0, Math.min(1.3, v));
+
+function simFreshState(p){
+  const st = { T:0, derate:0, okTimer:0 };
+  for (let i = 0; i < 400; i++) simStep(st, { ...p, fault:'none' }, 5, false);  // settle temperature at this load
+  st.derate = 0; st.okTimer = 0;
+  return st;
+}
+
+/* One step of the model. Returns a message in the backend's contract shape. */
+function simStep(st, p, dt, noisy = true){
+  const n = noisy ? gauss : () => 0;
+  const rated = CFG.ratedRpm;
+  const sI = p.fault === 'imbalance' ? p.sev : 0, sL = p.fault === 'looseness' ? p.sev : 0;
+  const sB = p.fault === 'bearing' ? p.sev : 0, sO = p.fault === 'overload' ? p.sev : 0;
+  const cmd = st.stopped ? 0 : SPEED_OF(st.derate);
+  const rpm = Math.max(0, rated * cmd * (1 - 0.04 * (p.load - 1)) - 180 * sO * cmd + (cmd ? n() * 4 : 0));
+  const r = rpm / rated, hz = rpm / 60;
+  const current = st.stopped ? 0.01 + Math.abs(n()) * 0.003 : 0.30 + 0.51 * p.load * (0.55 + 0.45 * r) + 0.35 * sO + 0.04 * sL + n() * 0.006;
+  const Tss = 28 + 9 * (current / 0.81) ** 2 + 3 * sB;
+  st.T += (Tss - st.T) * (1 - Math.exp(-dt / 180));
+  const temp = st.T + n() * 0.05;
+  const rms = 0.072 * (0.6 + 0.4 * r) + 0.11 * sI * r * r + 0.06 * sL * r + 0.035 * sB + 0.012 * sO + n() * 0.0015;
+  const kurt = 2.76 + 0.3 * sI + 1.6 * sL + 6.5 * sB + n() * 0.06;
+  const bf = 3.58 * hz;  // outer-race defect frequency for this geometry
+  const a1 = 0.018 * r + 0.07 * sI * r * r, a2 = 0.006 + 0.04 * sL * r, aB = 0.003 + 0.035 * sB;
+  const pk = [[hz, a1], [2 * hz, a2], [bf, aB]].sort((x, y) => y[1] - x[1])[0];
+
+  const nm = {
+    rms: clampN((rms - 0.072) / (0.135 - 0.072)), kurtosis: clampN((kurt - 2.8) / (6 - 2.8)),
+    current: clampN((current - 0.81) / (1.10 - 0.81)), temp: clampN((temp - 37) / (58 - 37))
+  };
+  const vals = Object.values(nm), mx = Math.max(...vals), sum = vals.reduce((a, b) => a + b, 0);
+  const health = Math.round(Math.max(0, Math.min(100, 99 - 45 * mx - 8 * (sum - mx) + n() * 0.4)));
+  let status = health < 60 ? 'fault' : health < 85 ? 'warning' : 'healthy';
+  if (status === 'healthy' && st.derate && p.fault !== 'none') status = 'warning';  // fault still there, held down by the speed limit
+
+  let key = null;
+  if (status !== 'healthy') key = p.fault !== 'none' ? p.fault : (nm.current + nm.temp >= nm.rms + nm.kurtosis ? 'overload' : 'imbalance');
+  const msg = {
+    machine_id:'M1', ts:Date.now() / 1000, source:'simulation', rpm, current_a:current, temp_c:temp,
+    features:{ rms, peak:rms * 3.7, crest:3.7 + 0.4 * sB, kurtosis:kurt, fft_peak_hz:pk[0], fft_peak_amp:pk[1] },
+    health, status, kg_labels:SIM_LABELS, kg_path:key ? SIM_PATHS[key] : [],
+    action_taken: st.derate ? { level:st.derate, reason: st.derate === 2 ? 'health fell below 60' : 'health fell below 75' } : null,
+    ml:{ rf_fault: key ? SIM_LABELS['fault:' + key].toLowerCase() : 'normal', rf_conf: key ? Math.min(0.97, 0.55 + 0.4 * mx) : 0.97,
+         symptoms: key ? Object.fromEntries(SIM_PATHS[key].filter(i => i.startsWith('sym:')).map((i, k) => [i, Math.min(0.99, 0.5 + 0.45 * mx - 0.06 * k)])) : {} },
+    diagnosis: !key ? 'Machine nominal. All features inside their normal range.'
+      : key === 'imbalance' ? `Imbalance on the disc: strong 1× peak at ${hz.toFixed(1)} Hz and vibration ${rms.toFixed(3)} g rms.`
+      : key === 'looseness' ? `Mechanical looseness at the base: 2× peak at ${(2 * hz).toFixed(1)} Hz and kurtosis ${kurt.toFixed(2)}.`
+      : key === 'bearing' ? `Drive-end bearing defect: impulsive vibration (kurtosis ${kurt.toFixed(2)}) with energy at ${bf.toFixed(0)} Hz. A speed limit slows the damage but does not fix it.`
+      : `Overload: motor current ${current.toFixed(2)} A and temperature ${temp.toFixed(1)} °C above normal.`,
+    spectrum: null
+  };
+  if (noisy){
+    const spec = [];
+    for (let f = 0; f <= CFG.spectrumMaxHz; f += 1.5){
+      let a = 0.0018 + Math.abs(n()) * 0.0009;
+      for (const [cf, ca, w] of [[hz, a1, 1.2], [2 * hz, a2, 1.2], [3 * hz, a2 * 0.45 * (sL > 0), 1.2], [bf, aB, 1.6], [bf - hz, aB * 0.35 * (sB > 0), 1.6], [bf + hz, aB * 0.35 * (sB > 0), 1.6]])
+        a += ca * Math.exp(-((f - cf) ** 2) / (2 * w * w));
+      spec.push([f, a]);
+    }
+    msg.spectrum = spec;
+  }
+
+  // Protection logic (same rule as the MCU): limit speed when health drops, release when it recovers
+  if (!p.autoDerate) st.derate = 0;
+  else if (health < 60) { st.derate = 2; st.okTimer = 0; }
+  else if (health < 75 && st.derate < 1) { st.derate = 1; st.okTimer = 0; }
+  else if (health >= 88 && p.fault === 'none') { st.okTimer += dt; if (st.okTimer >= 5 && st.derate > 0) { st.derate--; st.okTimer = 0; } }
+  else st.okTimer = 0;
+  return msg;
+}
+
+const simParams = () => ({ load:SIM.load, fault:SIM.fault, sev:SIM.sev, autoDerate:SIM.autoDerate });
+
+function simTick(){
+  const dt = 0.1 * SIM.scale;
+  SIM.simTime += dt;
+  SIM.st.stopped = SAFE.stopped;
+  const msg = simStep(SIM.st, simParams(), dt);
+  msg.uptime = Math.floor(SIM.simTime);
+  render(msg);
+  if (Date.now() - SIM.fcAt > 3000) forecast();
+}
+
+/* What-if: run the same model 30 minutes ahead from the current state, without noise */
+function forecast(){
+  SIM.fcAt = Date.now();
+  const st = { ...SIM.st }, p = simParams(), pts = [];
+  let firstWarn = null, firstAlarm = null, firstLimit = null;
+  for (let t = 0; t <= 1800; t += 2){
+    const m = simStep(st, p, 2, false), mins = t / 60;
+    if (t % 20 === 0) pts.push([mins, m.health, m.action_taken ? m.action_taken.level : 0]);
+    if (firstWarn == null && m.status !== 'healthy') firstWarn = mins;
+    if (firstAlarm == null && m.status === 'fault') firstAlarm = mins;
+    if (firstLimit == null && m.action_taken) firstLimit = mins;
+  }
+  drawForecast(pts);
+  const end = pts.at(-1)[1], when = m => m < 0.5 ? 'now' : `in about ${Math.round(m)} min`;
+  let txt;
+  if (firstWarn == null) txt = `Health stays in the normal band (about ${Math.round(end)} after 30 minutes).`;
+  else {
+    txt = firstAlarm != null ? `Alarm ${when(firstAlarm)}.` : `Warning ${when(firstWarn)}, no alarm.`;
+    if (firstLimit != null) txt += ` The speed limit engages ${when(firstLimit)} and health settles near ${Math.round(end)}.`;
+    else txt += ` With no speed limit, health ends near ${Math.round(end)}.`;
+  }
+  $('fcText').textContent = txt;
+  simSummary(txt);
+}
+function simSummary(fc){
+  const f = SIM.fault === 'none' ? 'no fault' : SIM.fault + ' at ' + Math.round(SIM.sev * 100) + '%';
+  $('simSum').textContent = `Load ${Math.round(SIM.load * 100)}% · ${f} · ${SIM.scale}× time · ${fc || $('fcText').textContent}`;
+}
+$('simFold').addEventListener('click', () => {
+  const p = $('simPanel'), c = p.classList.toggle('collapsed');
+  $('simFold').textContent = c ? 'Show controls' : 'Hide controls'; $('simFold').setAttribute('aria-expanded', String(!c));
+  if (!c) forecast();
+});
+
+function drawForecast(pts){
+  const { g, w, h } = fit($('fcChart'));
+  const L = 34, R = 10, T = 10, B = 22, pw = w - L - R, ph = h - T - B;
+  const X = m => L + m / 30 * pw, Y = v => T + ph - v / 100 * ph;
+  g.font = CANVAS_FONT;
+  g.fillStyle = COL.fcAlarm; g.fillRect(L, Y(CFG.health.alarm), pw, Y(0) - Y(CFG.health.alarm));
+  g.fillStyle = COL.fcWarn; g.fillRect(L, Y(CFG.health.warn), pw, Y(CFG.health.alarm) - Y(CFG.health.warn));
+  g.fillStyle = COL.ink3; g.textAlign = 'right'; g.textBaseline = 'middle';
+  [0, CFG.health.alarm, CFG.health.warn, 100].forEach(v => g.fillText(String(v), L - 6, Y(v)));
+  g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+  [0, 10, 20, 30].forEach(m => g.fillText(m === 0 ? 'now' : m + ' min', Math.min(Math.max(X(m), L + 12), L + pw - 18), h - 5));
+  let prev = 0;
+  pts.forEach(([m, , lvl]) => {
+    if (lvl > prev){ g.strokeStyle = COL.ink2; g.setLineDash([3, 3]); g.lineWidth = 1; g.beginPath(); g.moveTo(X(m), T); g.lineTo(X(m), T + ph); g.stroke(); g.setLineDash([]);
+      g.fillStyle = COL.ink2; g.textAlign = 'left'; g.fillText('limit ' + (CFG.speedByLevel[lvl] ?? '') + '%', Math.min(X(m) + 4, L + pw - 60), T + 12); }
+    prev = lvl;
+  });
+  g.strokeStyle = COL.trace; g.lineWidth = 2; g.lineJoin = 'round'; g.beginPath();
+  pts.forEach(([m, v], i) => i ? g.lineTo(X(m), Y(v)) : g.moveTo(X(m), Y(v))); g.stroke();
+}
+
+function resetView(){
+  S.series.rms.length = S.series.kurtosis.length = S.series.current.length = 0; S.peaks.length = 0;
+  S.status = null; S.alarmSince = null; S.acked = false; S.wo = null; S.woKey = ''; S.kgKey = ''; S.packets = 0;
+  clearChat();
+  const h = $('healthNum'); h._v = undefined;
+}
+
+function setMode(sim){
+  if (SIM.on === sim) return;
+  SIM.on = sim;
+  document.body.classList.toggle('sim', sim);
+  $('simPanel').hidden = !sim;
+  document.querySelectorAll('#modeSeg button').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.mode === 'sim') === sim)));
+  resetView(); limitText();
+  clearInterval(SIM.timer);
+  if (sim){
+    SIM.st = simFreshState(simParams()); SIM.simTime = 0;
+    simTick(); forecast();
+    SIM.timer = setInterval(simTick, 100);
+  } else {
+    $('state').textContent = 'Waiting for data'; $('state').className = 'state';
+  }
+}
+
+function pick(segId, attr, value){
+  document.querySelectorAll(`#${segId} button`).forEach(b => b.setAttribute('aria-pressed', String(b.dataset[attr] === String(value))));
+}
+$('modeSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setMode(b.dataset.mode === 'sim'); });
+$('simFault').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; SIM.fault = b.dataset.f; pick('simFault', 'f', SIM.fault); forecast(); });
+$('simSpeed').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; SIM.scale = +b.dataset.x; pick('simSpeed', 'x', SIM.scale); simSummary(); });
+$('simLoad').addEventListener('input', e => { SIM.load = e.target.value / 100; $('simLoadOut').textContent = e.target.value + '%'; forecast(); });
+$('simSev').addEventListener('input', e => { SIM.sev = e.target.value / 100; $('simSevOut').textContent = e.target.value + '%'; forecast(); });
+$('simDerate').addEventListener('change', e => { SIM.autoDerate = e.target.checked; forecast(); });
+
+/* ---------- view switch: drawing or 3D model ---------- */
+function setView(v){
+  $('frame').classList.toggle('v3d', v === '3d');
+  $('hint3d').hidden = v !== '3d';
+  pick('viewSeg', 'view', v);
+  try { localStorage.setItem('dtwin-view', v); } catch {}
+  window.dispatchEvent(new CustomEvent('dt-view', { detail:v }));
+}
+$('viewSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setView(b.dataset.view); });
+
+/* shared with the 3D module */
+window.DT = { S, CFG, SAFE, setLocalVision, partsFor, limitsFor, zoneOf, fmt, get view(){ return $('frame').classList.contains('v3d') ? '3d' : 'drawing'; } };
+
+
 buildScale();
 limitText();
 $('bandTxt').textContent = CFG.bearingBand[0] + '–' + CFG.bearingBand[1] + ' Hz';
 drawAll();
 window.addEventListener('resize', drawAll);
 connect(); loadIncidents(); setInterval(loadIncidents, 10000); requestAnimationFrame(frame);
+window.addEventListener('resize', () => { if (SIM.on) forecast(); });
+
+/* ---------- light / dark theme ---------- */
+function applyTheme(t, save){
+  document.documentElement.dataset.theme = t;
+  if (save){ try { localStorage.setItem('dtwin-theme', t); } catch {} }
+  const moon = '<svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 10.2A6 6 0 0 1 5.8 2.5a6 6 0 1 0 7.7 7.7z" fill="currentColor"/></svg>';
+  const sun = '<svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3.2" fill="currentColor"/><path d="M8 .8v2M8 13.2v2M.8 8h2M13.2 8h2M2.9 2.9l1.4 1.4M11.7 11.7l1.4 1.4M2.9 13.1l1.4-1.4M11.7 4.3l1.4-1.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
+  $('themeBtn').innerHTML = (t === 'dark' ? sun : moon) + `<span class="themetxt">${t === 'dark' ? 'Light mode' : 'Dark mode'}</span>`;
+  $('themeBtn').setAttribute('aria-label', t === 'dark' ? 'Switch to light mode' : 'Switch to dark mode');
+  loadColors(); drawAll(); if (SIM.on) forecast();
+  window.dispatchEvent(new CustomEvent('dt-theme', { detail:t }));
+}
+$('themeBtn').addEventListener('click', () => applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark', true));
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => {
+  let saved = null; try { saved = localStorage.getItem('dtwin-theme'); } catch {}
+  if (!saved) applyTheme(e.matches ? 'dark' : 'light', false);
+});
+applyTheme(document.documentElement.dataset.theme || 'light', false);
+{ let v = null; try { v = localStorage.getItem('dtwin-view'); } catch {} setView(v === 'drawing' || location.protocol === 'file:' ? 'drawing' : '3d'); }
+if (location.protocol === 'file:'){
+  const fb = $('fallback3d');
+  if (fb) fb.innerHTML = 'The 3D model can\'t load when this page is opened as a file.<br>Open it through the backend at <b>http://localhost:8000/</b>,<br>or run <b>python -m http.server 8080</b> in this folder and open <b>http://localhost:8080/</b>.';
+}
+
+/* ---------- tabs ---------- */
+const TABS = ['overview', 'trends', 'diag', 'camera', 'assistant'];
+function moveInk(){
+  const on = document.querySelector('.tab[aria-selected="true"]'), ink = $('tabInk');
+  if (!on) return;
+  ink.style.left = on.offsetLeft + 'px'; ink.style.width = on.offsetWidth + 'px';
+}
+function setTab(name, save = true){
+  if (!TABS.includes(name)) name = 'overview';
+  const grid = $('grid'), changed = grid.dataset.tab !== name;
+  grid.dataset.tab = name;
+  document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
+  moveInk();
+  if (changed && !reduceMotion){
+    let i = 0;
+    grid.querySelectorAll(':scope > [data-in]').forEach(el => { if (el.dataset.in.split(' ').includes(name)) el.style.setProperty('--i', i++); });
+    grid.classList.remove('anim'); void grid.offsetWidth; grid.classList.add('anim');
+  }
+  if (save){ try { localStorage.setItem('dtwin-tab', name); } catch {} history.replaceState(null, '', '#' + name); }
+  // canvases and the 3D view size themselves to their new boxes
+  requestAnimationFrame(() => { drawAll(); if (SIM.on) forecast(); window.dispatchEvent(new Event('resize')); });
+  if (name === 'assistant' && !MODELS.loaded) loadModels();
+  if (name === 'assistant' || name === 'overview') { const log = $('chatlog'); log.scrollTop = log.scrollHeight; }
+}
+$('tabs').addEventListener('click', e => { const b = e.target.closest('.tab'); if (b) setTab(b.dataset.tab); });
+$('grid').addEventListener('animationend', e => { if (e.target.parentElement === $('grid')) e.target.style.removeProperty('--i'); });
+window.addEventListener('resize', moveInk);
+document.fonts && document.fonts.ready.then(moveInk);
+
+/* ---------- AI models panel ---------- */
+const MODELS = { loaded:false };
+function modelRow(name, role, ok, detail, ms){
+  const chip = ok === null ? '<span class="chip">not checked</span>' : ok ? `<span class="chip ok">ready${ms != null ? ' · ' + (ms / 1000).toFixed(1) + ' s' : ''}</span>` : '<span class="chip bad">not working</span>';
+  return `<li><div><b>${esc(name)}</b></div>${chip}<small>${esc(role)}${detail ? ' · ' + esc(detail) : ''}</small></li>`;
+}
+async function loadModels(){
+  MODELS.loaded = true;
+  try {
+    const s = await fetch('/llm/status', { cache:'no-store' }).then(r => r.json());
+    if (MODELS.at) return;   // a full test already finished; keep its results
+    $('mList').innerHTML = [
+      modelRow('NVIDIA ' + String(s.nvidia_model || 'cloud model').replace(/^.*\//, ''), 'Explanations and work orders (cloud)', s.nvidia_key_set ? null : false, s.nvidia_key_set ? 'key set' : 'no NVIDIA_API_KEY in .env'),
+      modelRow('Local ' + (s.model || 'model'), 'Offline backup through Ollama', s.ollama === 'up' ? !!s.model_ready : false, s.ollama !== 'up' ? 'Ollama not running' : s.model_ready ? 'installed' : 'run: ollama pull ' + s.model),
+      modelRow('Router ' + (s.embed_model || 'embeddings'), 'Sorts questions by meaning', !!s.embed_ready, s.embed_ready ? '' : (s.embed_error || 'keyword fallback in use')),
+      modelRow('Vision ' + String(s.nvidia_vision_model || '').replace(/^.*\//, ''), 'Double-checks a possible fire', s.nvidia_key_set ? null : false, s.nvidia_key_set ? 'used on camera alarms' : 'needs the NVIDIA key')
+    ].join('');
+    $('askVia').textContent = s.nvidia_key_set ? 'NVIDIA cloud + local AI' : 'Local AI';
+  } catch {
+    $('mList').innerHTML = modelRow('Backend', 'Answers questions', false, 'cannot reach /llm/status, so the built-in rules answer');
+  }
+}
+async function testModels(){
+  const b = $('llmTest'); if (b.disabled) return; b.disabled = true; b.innerHTML = '<span class="spinner"></span> Testing…';
+  try {
+    const t = await fetch('/llm/test', { cache:'no-store' }).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+    const nv = t.nvidia || {}, lo = t.local || {}, em = t.embedding || {}, vi = t.vision || {};
+    $('mList').innerHTML = [
+      modelRow('NVIDIA ' + String(nv.model || '').replace(/^.*\//, ''), 'Explanations and work orders (cloud)', !!nv.ok, nv.ok ? 'answered' : nv.error, nv.ms),
+      modelRow('Local ' + (lo.model || ''), 'Offline backup through Ollama', !!lo.ok, lo.ok ? 'answered' : lo.error, lo.ms),
+      modelRow('Router ' + (em.model || ''), 'Sorts questions by meaning', !!em.ok, em.ok ? '' : em.error, em.ms),
+      modelRow('Vision ' + String(vi.model || '').replace(/^.*\//, ''), 'Double-checks a possible fire', !!vi.ok, vi.ok ? (vi.note || 'answered') : vi.error, vi.ms)
+    ].join('');
+    $('askVia').textContent = nv.ok ? 'NVIDIA ' + String(nv.model || '').replace(/^.*\//, '') + (lo.ok ? ' + local backup' : '')
+      : lo.ok ? 'Local ' + (lo.model || 'AI') + ' (cloud not answering)' : 'Built-in rules (no AI reachable)';
+    MODELS.at = Date.now();
+  } catch (e){
+    $('mList').innerHTML = modelRow('Model test', 'GET /llm/test', false, 'not available. Update backend/router.py and safety.py, then restart the backend');
+  }
+  b.disabled = false; b.textContent = 'Test models';
+}
+$('llmTest').addEventListener('click', testModels);
+// check the models by itself: once shortly after the page opens, then every 10 minutes
+setTimeout(() => { if (!MODELS.loaded) loadModels(); testModels(); }, 3000);
+setInterval(testModels, 10 * 60 * 1000);
+
+/* ---------- repair switch for the fake machine (hidden with the real rig) ---------- */
+const FAKE = { running:false, repaired:false };
+function renderFake(){
+  const show = FAKE.running && !SIM.on;
+  $('fakeSeg').hidden = !show; $('repairBtn').hidden = !show || FAKE.repaired;
+  pick('fakeSeg', 'rep', FAKE.repaired ? 1 : 0);
+}
+async function pollFake(){
+  try { Object.assign(FAKE, await fetch('/fake/state', { cache:'no-store' }).then(r => r.json())); }
+  catch { FAKE.running = false; }
+  renderFake();
+}
+async function setRepaired(on){
+  FAKE.repaired = on; renderFake();
+  try { Object.assign(FAKE, await fetch('/fake/repair?on=' + on, { method:'POST' }).then(r => r.json())); } catch {}
+  renderFake();
+}
+$('fakeSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setRepaired(b.dataset.rep === '1'); });
+$('repairBtn').addEventListener('click', () => setRepaired(true));
+setInterval(pollFake, 2000); pollFake();
+
+/* ---------- Arduino board readings (from scripts/arduino_bridge.py) ---------- */
+async function pollHw(){
+  try {
+    const h = await fetch('/hw/latest', { cache:'no-store' }).then(r => r.json());
+    const el = $('hwTxt'), live = h.fresh && h.temp_c != null;
+    HWS.level = live ? (h.level || 'ok') : 'ok'; HWS.temp = h.temp_c;
+    if (h.warn_c != null){ HWS.warn = h.warn_c; HWS.alarm = h.alarm_c; }
+    el.textContent = live ? `${h.temp_c} °C · ${h.humidity ?? '—'}% RH` + (HWS.level === 'alarm' ? ' · OVERHEAT' : HWS.level === 'warn' ? ' · HOT' : '') : 'not connected';
+    el.style.color = HWS.level === 'alarm' ? 'var(--alarm-ink)' : HWS.level === 'warn' ? 'var(--warn-ink)' : '';
+    el.style.fontWeight = HWS.level === 'ok' ? '' : '700';
+    el.title = `DHT11 on the board. Warning at ${HWS.warn} °C, alarm at ${HWS.alarm} °C.`;
+  } catch { $('hwTxt').textContent = 'not connected'; HWS.level = 'ok'; }
+}
+setInterval(pollHw, 1000); pollHw();
+
+/* ---------- keys and full screen ---------- */
+function toggleFull(){ if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); }
+$('fsBtn').addEventListener('click', toggleFull);
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+  if (e.key >= '1' && e.key <= '5'){ setTab(TABS[+e.key - 1]); e.preventDefault(); }
+  else if (e.key === 'd' || e.key === 'D') $('themeBtn').click();
+  else if (e.key === 'f' || e.key === 'F') toggleFull();
+});
+
+{ let t = location.hash.slice(1); if (!TABS.includes(t)){ try { t = localStorage.getItem('dtwin-tab'); } catch {} } setTab(TABS.includes(t) ? t : 'overview', false); }
+</script>
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
+<script type="module">
+/* ---------- 3D model of the rig (Three.js, loaded from dashboard/vendor so it works offline) ---------- */
+import * as THREE from 'three';
+import { OrbitControls } from './vendor/OrbitControls.js';
+
+const DT = window.DT, box = document.getElementById('view3d');
+document.getElementById('fallback3d').remove();
+
+const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:true });   // transparent: the CSS gradient behind shows through
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+const THEMES = {
+  light:{ bg:0xffffff, sky:0xffffff, ground:0xcfd5da, gridA:0xcdd3d8, gridB:0xe7eaed, ink:0x1c252e,
+          role:{ base:0xf3f5f6, mount:0xe4e8eb, accel:0xdfe7ef, bolt:0xb7bec5, tape:0x1c252e, mass:0x55606b },
+          warning:[0xfbefc6, 0x7d5300], fault:[0xf7dde1, 0xb3142b] },
+  dark:{ bg:0x15253a, sky:0xd6e8f8, ground:0x0f1d30, gridA:0x2e5478, gridB:0x1b3049, ink:0xb9d4ec,
+         role:{ base:0x264463, mount:0x1d3651, accel:0x2f7f99, bolt:0x7d97ad, tape:0xe6edf3, mass:0xaebbc8 },
+         warning:[0x5a4a1c, 0xf3c96d], fault:[0x5e2534, 0xff8291] }
+};
+const themeName = () => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+let TH = THEMES[themeName()];
+renderer.setClearColor(0x000000, 0);
+box.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(32, 2, 0.1, 100);
+const HOME = { pos:new THREE.Vector3(3.5, 2.75, 4.6), target:new THREE.Vector3(0.1, 0.92, 0) };
+camera.position.copy(HOME.pos);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.copy(HOME.target); controls.enableDamping = true; controls.dampingFactor = 0.08;
+controls.minDistance = 3; controls.maxDistance = 14; controls.maxPolarAngle = 1.48;
+renderer.domElement.addEventListener('dblclick', () => { camera.position.copy(HOME.pos); controls.target.copy(HOME.target); });
+
+const hemi = new THREE.HemisphereLight(TH.sky, TH.ground, 1.9); scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xffffff, 1.5); sun.position.set(3, 6, 4); scene.add(sun);
+let grid = null;
+function makeGrid(){
+  if (grid){ scene.remove(grid); grid.geometry.dispose(); grid.material.dispose(); }
+  grid = new THREE.GridHelper(12, 24, TH.gridA, TH.gridB); scene.add(grid);
+}
+makeGrid();
+
+/* materials: light parts with dark outlines, like the drawing */
+const all = [];   // every part, so the theme can recolour them
+const parts = {};  // node id -> [{ mesh, line }]
+function part(geom, node, pos, rot, parent, role = 'base'){
+  const mesh = new THREE.Mesh(geom, new THREE.MeshStandardMaterial({ color:TH.role[role], roughness:0.82, metalness:0.05 }));
+  const line = new THREE.LineSegments(new THREE.EdgesGeometry(geom, 28), new THREE.LineBasicMaterial({ color:TH.ink }));
+  mesh.add(line); mesh.position.set(...pos); if (rot) mesh.rotation.set(...rot);
+  (parent || rig).add(mesh);
+  const rec = { mesh, line, role };
+  all.push(rec);
+  if (node) (parts[node] ||= []).push(rec);
+  return mesh;
+}
+const AX = [0, 0, Math.PI / 2];   // turn a cylinder to lie along the shaft (x) axis
+const H = 0.95;                   // shaft centre height
+const rig = new THREE.Group(); scene.add(rig);
+
+// base plate
+part(new THREE.BoxGeometry(5.8, 0.12, 1.5), 'comp:mount', [0.2, 0.06, 0], null, null, 'mount');
+// motor: body, cooling rings, fan cover, terminal box, feet, flange
+part(new THREE.CylinderGeometry(0.42, 0.42, 1.2, 40), 'comp:motor', [-1.9, H, 0], AX);
+for (let i = 0; i < 7; i++) part(new THREE.CylinderGeometry(0.46, 0.46, 0.035, 40), 'comp:motor', [-2.38 + i * 0.16, H, 0], AX);
+part(new THREE.CylinderGeometry(0.36, 0.4, 0.2, 40), 'comp:motor', [-2.6, H, 0], AX);
+part(new THREE.BoxGeometry(0.34, 0.2, 0.32), 'comp:motor', [-1.85, H + 0.5, 0]);
+part(new THREE.BoxGeometry(0.22, 0.5, 0.95), 'comp:motor', [-2.25, 0.37, 0]);
+part(new THREE.BoxGeometry(0.22, 0.5, 0.95), 'comp:motor', [-1.55, 0.37, 0]);
+part(new THREE.CylinderGeometry(0.3, 0.3, 0.08, 40), 'comp:motor', [-1.26, H, 0], AX);
+// bearing pedestals
+function pedestal(x, node){
+  part(new THREE.BoxGeometry(0.7, 0.1, 0.8), node, [x, 0.17, 0]);
+  part(new THREE.BoxGeometry(0.38, 0.62, 0.42), node, [x, 0.53, 0]);
+  part(new THREE.CylinderGeometry(0.22, 0.22, 0.42, 36), node, [x, H, 0], AX);
+}
+pedestal(-0.3, 'comp:bearing_de');
+pedestal(2.1, 'comp:bearing_nde');
+part(new THREE.BoxGeometry(0.16, 0.08, 0.16), 'sensor:accel', [-0.3, H + 0.26, 0], null, null, 'accel');
+// speed sensor post next to the disc
+part(new THREE.BoxGeometry(0.1, 0.34, 0.1), 'sensor:rpm', [1.16, 0.29, 0.5]);
+
+// rotating assembly: shaft, coupler, disc, bolts (spins about the shaft axis)
+const spin = new THREE.Group(); spin.position.set(0, H, 0); rig.add(spin);
+part(new THREE.CylinderGeometry(0.05, 0.05, 3.55, 20), 'comp:shaft', [0.6, 0, 0], AX, spin);
+part(new THREE.CylinderGeometry(0.16, 0.16, 0.3, 28), 'comp:coupler', [-1.0, 0, 0], AX, spin);
+part(new THREE.CylinderGeometry(0.63, 0.63, 0.09, 64), 'comp:disc', [1.0, 0, 0], AX, spin);
+for (let k = 0; k < 4; k++){
+  const a = k * Math.PI / 2;
+  part(new THREE.CylinderGeometry(0.04, 0.04, 0.12, 12), null, [1.0, 0.42 * Math.cos(a), 0.42 * Math.sin(a)], AX, spin, 'bolt');
+}
+part(new THREE.BoxGeometry(0.1, 0.1, 0.05), null, [1.0, 0.56, 0], null, spin, 'tape');   // speed-sensor tape mark
+const extraMass = part(new THREE.CylinderGeometry(0.07, 0.07, 0.16, 16), null, [1.0, 0, 0.5], AX, spin, 'mass');  // imbalance mass
+extraMass.visible = false;
+
+/* value callouts, like the drawing */
+const callouts = [
+  { at:new THREE.Vector3(-1.9, H + 0.75, 0), name:'Motor' },
+  { at:new THREE.Vector3(-0.3, H + 0.32, 0), name:'Drive-end bearing' },
+  { at:new THREE.Vector3(1.0, H + 0.66, -0.05), name:'Shaft speed' }
+].map(c => { const el = document.createElement('div'); el.className = 'lbl3d'; el.innerHTML = `<small>${c.name}</small><b></b><i></i>`; box.appendChild(el); return { ...c, el, b:el.querySelector('b'), i:el.querySelector('i') }; });
+
+function resize(){
+  const w = box.clientWidth, h = box.clientHeight;
+  if (!w || !h) return;
+  renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(box);
+
+let running = false, last = performance.now(), frameNo = 0, lastKey = '';
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const tmp = new THREE.Vector3();
+
+function paint(){
+  const d = DT.S.d, st = DT.S.status;
+  const nodes = d && st && st !== 'healthy' ? (d.kg_path || []) : [];
+  let comps = nodes.filter(id => /^(comp|sensor):/.test(id)).flatMap(DT.partsFor);
+  if (!comps.length) comps = nodes.filter(id => id.startsWith('fault:')).flatMap(DT.partsFor);
+  const key = comps.join('|') + st;
+  if (key === lastKey) return;
+  lastKey = key;
+  const zone = st === 'fault' ? 'fault' : 'warning';
+  for (const [node, list] of Object.entries(parts)){
+    const hot = comps.includes(node);
+    for (const p of list){
+      p.mesh.material.color.setHex(hot ? TH[zone][0] : TH.role[p.role]);
+      p.line.material.color.setHex(hot ? TH[zone][1] : TH.ink);
+    }
+  }
+  extraMass.visible = nodes.includes('fault:imbalance');
+}
+
+function label(){
+  const d = DT.S.d; if (!d) return;
+  const f = d.features || {}, L = DT.limitsFor;
+  const lvl = d.action_taken ? DT.CFG.speedByLevel[d.action_taken.level] : null;
+  const vals = [
+    [DT.fmt(d.current_a, 2) + ' A', DT.zoneOf(d.current_a, L('current')), d.temp_c != null ? DT.fmt(d.temp_c, 1) + ' °C' : 'no temperature'],
+    [DT.fmt(f.rms, 3) + ' g rms', DT.zoneOf(f.rms, L('rms')), 'kurtosis ' + DT.fmt(f.kurtosis, 2)],
+    [Math.round(d.rpm || 0).toLocaleString() + ' rpm', '', DT.SAFE && DT.SAFE.stopped ? 'safety stop' : lvl ? `limited to ${lvl}%` : 'full speed']
+  ];
+  callouts.forEach((c, i) => { c.b.textContent = vals[i][0]; c.b.className = vals[i][1]; c.i.textContent = vals[i][2]; c.el.className = 'lbl3d ' + vals[i][1]; });
+}
+
+function place(){
+  const w = box.clientWidth, h = box.clientHeight;
+  callouts.forEach(c => {
+    tmp.copy(c.at); rig.localToWorld(tmp); tmp.project(camera);
+    const vis = tmp.z < 1 && Math.abs(tmp.x) < 1.1 && Math.abs(tmp.y) < 1.1;
+    c.el.style.display = vis ? '' : 'none';
+    c.el.style.left = ((tmp.x + 1) / 2 * w) + 'px'; c.el.style.top = Math.max(118, (1 - tmp.y) / 2 * h) + 'px';
+  });
+}
+
+function loop(t){
+  if (!running) return;
+  const dt = Math.min(0.1, (t - last) / 1000); last = t;
+  const d = DT.S.d, rpm = DT.S.rpm || 0;
+  if (!reduceMotion && rpm > 0){
+    spin.rotation.x -= (rpm / DT.CFG.ratedRpm) * 1.2 * 2 * Math.PI * dt;
+    const rms = d && d.features ? d.features.rms || 0 : 0;
+    const base = DT.limitsFor('rms') ? DT.limitsFor('rms')[0] : 0.08;
+    const amp = Math.max(0, Math.min(0.018, (rms - base * 0.95) * 0.12));
+    rig.position.y = amp * Math.sin(t / 19); rig.position.z = amp * 0.6 * Math.cos(t / 23);
+  } else { rig.position.set(0, 0, 0); }
+  controls.update();
+  if (frameNo++ % 6 === 0){ paint(); label(); }
+  place();
+  renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+}
+function setRunning(on){
+  if (on === running) return;
+  running = on;
+  if (on){ resize(); last = performance.now(); lastKey = ''; requestAnimationFrame(loop); }
+}
+window.addEventListener('dt-view', e => setRunning(e.detail === '3d'));
+window.addEventListener('dt-theme', () => {
+  TH = THEMES[themeName()];
+  hemi.color.setHex(TH.sky); hemi.groundColor.setHex(TH.ground); makeGrid();
+  for (const p of all){ p.mesh.material.color.setHex(TH.role[p.role]); p.line.material.color.setHex(TH.ink); }
+  lastKey = '';
+  if (running) paint(); else renderer.render(scene, camera);
+});
+setRunning(DT.view === '3d');
+</script>
+<script type="module">
+/* ---------- camera panel: laptop camera runs detection here; phone camera shows the phone's view ---------- */
+import { SafetyVision, SafetyReporter } from './vision.js';
+const $ = id => document.getElementById(id);
+const DT = window.DT;
+const video = $('camVideo'), overlay = $('camOverlay'), img = $('phoneImg'), empty = $('camEmpty');
+let vision = null, reporter = null, loaded = false, phoneTimer = null, phoneUrl = null, live = false;
+const OFF_TEXT = '<div>Camera is off.<br>Start it, then use <b>Set danger zone</b> to drag a box around the fan.</div>';
+
+function modelNote(st){
+  if (!st) return;
+  const part = (name, ok, err) => ok ? `${name} model ready` : err ? err : `${name} model loading…`;
+  $('modelNote').textContent = loaded ? [part('Hand', st.ready.hands, st.errors.hands), part('Fire and smoke', st.ready.fire, st.errors.fire)].join(' · ') : 'Loading detection models…';
+}
+async function ensureVision(){
+  if (!vision){
+    vision = new SafetyVision({ video, overlay, source:'laptop', onChange: st => {
+      DT.setLocalVision(st, 'laptop'); if (reporter) reporter.tick(); modelNote(st);
+      if (!vision.zoneMode) $('camZone').setAttribute('aria-pressed', 'false');
+    }});
+    vision.enabled = { hands: $('detHands').checked, fire: $('detFire').checked };
+    window.__vision = vision;   // handy for debugging in the browser console
+  }
+  if (!loaded){ $('modelNote').textContent = 'Loading detection models…'; await vision.loadModels(); loaded = true; modelNote({ ...vision.status, ready:vision.ready, errors:vision.errors }); }
+}
+async function fillCameras(){
+  const sel = $('camSource'), keep = sel.value, cams = await SafetyVision.cameras();
+  sel.innerHTML = (cams.length ? cams.map((c, i) => `<option value="${c.deviceId}">${c.label || 'Camera ' + (i + 1)}</option>`).join('') : '<option value="">Laptop camera</option>')
+    + '<option value="phone">Phone camera</option>';
+  if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
+}
+function setRunning(on){
+  live = on;
+  $('camBox').classList.toggle('scanning', on);
+  $('camLiveTxt').textContent = 'Live · ' + ($('camSource').value === 'phone' ? 'phone camera' : 'laptop camera');
+  $('camStart').textContent = on ? 'Stop camera' : 'Start camera';
+  const phone = $('camSource').value === 'phone';
+  $('camZone').disabled = !on || phone; $('detHands').disabled = phone; $('detFire').disabled = phone;
+  $('camNote').textContent = phone ? 'Detection runs on the phone' : 'Detection runs on this device';
+  $('camNote').title = phone ? 'Only the phone\'s view is shown here' : 'Only a snapshot leaves this device, and only when an alarm fires';
+}
+async function start(){
+  if ($('camSource').value === 'phone') return startPhone();
+  try {
+    empty.hidden = false; empty.textContent = 'Starting camera and loading models…';
+    await ensureVision();
+    await vision.start($('camSource').value || undefined);
+    if (!reporter) reporter = new SafetyReporter(vision, 'laptop');
+    img.hidden = true; video.hidden = false; empty.hidden = true;
+    setRunning(true); fillCameras();
+  } catch (e){
+    empty.hidden = false; empty.textContent = 'Could not start the camera: ' + (e.message || e.name);
+    setRunning(false);
+  }
+}
+function stop(){
+  if (vision) vision.stop();
+  stopPhone();
+  video.hidden = false; img.hidden = true; empty.hidden = false; empty.innerHTML = OFF_TEXT;
+  setRunning(false);
+  DT.setLocalVision({ hand:'clear', fire:'clear', smoke:'clear', running:false }, 'laptop');
+}
+function startPhone(){
+  if (vision && vision.running) vision.stop();
+  video.hidden = true; img.hidden = false; empty.hidden = false;
+  empty.innerHTML = `<div>Waiting for the phone…<br>On the phone, open <b>https://&lt;this computer&gt;/camera.html</b><br>(see the README for the HTTPS link).</div>`;
+  let lastOk = 0;
+  // fetch the newest phone frame as soon as the last one has shown (no overlapping requests)
+  const pull = async () => {
+    try {
+      const r = await fetch('/safety/frame.jpg?t=' + Date.now(), { cache:'no-store' });
+      if (!r.ok) throw 0;
+      const url = URL.createObjectURL(await r.blob());
+      await new Promise(res => { img.onload = res; img.onerror = res; img.src = url; });
+      if (phoneUrl) URL.revokeObjectURL(phoneUrl); phoneUrl = url;
+      lastOk = Date.now(); empty.hidden = true;
+    } catch { if (Date.now() - lastOk > 5000) empty.hidden = false; }
+    if (phoneTimer) phoneTimer = setTimeout(pull, 120);
+  };
+  phoneTimer = setTimeout(pull, 0);
+  overlay.getContext('2d').clearRect(0, 0, overlay.width, overlay.height);
+  setRunning(true);
+}
+function stopPhone(){ clearTimeout(phoneTimer); phoneTimer = null; }
+
+$('camStart').addEventListener('click', () => live ? stop() : start());
+$('camSource').addEventListener('change', () => { if (live){ stop(); start(); } else setRunning(false); });
+$('camZone').addEventListener('click', () => {
+  if (!vision || !vision.running) return;
+  const on = !vision.zoneMode; vision.setZoneMode(on);
+  $('camZone').setAttribute('aria-pressed', String(on));
+});
+$('detHands').addEventListener('change', e => { if (vision) vision.enabled.hands = e.target.checked; });
+$('detFire').addEventListener('change', e => { if (vision) vision.enabled.fire = e.target.checked; });
+setRunning(false);
 </script>
 </body>
 </html>
