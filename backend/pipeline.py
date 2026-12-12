@@ -9,19 +9,20 @@ Z_WEIGHTS = {"rms": 3, "peak": 3, "crest": 4, "kurtosis": 5, "fft_peak_hz": 4, "
 FLOORS = {"rms": 0.05, "peak": 0.05, "crest": 0.05, "kurtosis": 0.05, "fft_peak_hz": 0.05,
           "current_a": 0.05, "temp_c": 0.05, "rpm": 0.015}   # noise floor as fraction of baseline
 CAP, Z_ANOMALY, FAULT_HEALTH = 8.0, 3.0, 60
+LEARN_ABOVE, LEARN_RATE = 90, 0.002   # after warm-up: only near-perfect samples, 10x slower than warm-up
 
 class HealthScorer:
     """0-100 score from z-scores vs a baseline learned only while healthy."""
     def __init__(self, warmup=30):
         self.warmup, self.n, self.mean, self.var = warmup, 0, {}, {}
 
-    def _observe(self, k, x):
+    def _observe(self, k, x, rate=0.02):
         if k not in self.mean:
             self.mean[k], self.var[k] = x, 0.0
             return
         d = x - self.mean[k]
-        self.var[k] = 0.98 * self.var[k] + 0.02 * d * d
-        self.mean[k] += 0.02 * d
+        self.var[k] = (1 - rate) * self.var[k] + rate * d * d
+        self.mean[k] += rate * d
 
     def update(self, feats):
         if self.n < self.warmup:
@@ -35,9 +36,11 @@ class HealthScorer:
             z = abs(v - self.mean[k]) / sd
             devs.append((k, z, Z_WEIGHTS.get(k, 1) * min(z, CAP)))
         score = max(0, min(100, round(100 - sum(p for *_, p in devs))))
-        if score >= 70:                       # never learn from a sick machine
+        # Never learn from a sick machine, and after warm-up learn only very slowly: otherwise a fault
+        # that grows over a minute gets absorbed into the "healthy" baseline and is never flagged.
+        if score >= LEARN_ABOVE:
             for k, v in feats.items():
-                self._observe(k, v)
+                self._observe(k, v, LEARN_RATE)
         return score, sorted(devs, key=lambda t: -t[1])
 
 class Pipeline:
@@ -45,9 +48,11 @@ class Pipeline:
         self.kg = KG()
         self.scorer = HealthScorer()
         self.last_status = "healthy"
+        self.last_label = None
         self.feature_names = json.load(open(ROOT / "models/features.json"))
         self.scaler = joblib.load(ROOT / "models/scaler.joblib")
         self.rf = joblib.load(ROOT / "models/rf_fault.joblib")
+        self.rf.n_jobs = 1      # one row per message: thread start-up cost more than the trees (about 3x faster)
         self.iso = joblib.load(ROOT / "models/iso_forest.joblib")
 
     def _ml(self, feats):
@@ -122,10 +127,14 @@ class Pipeline:
             "ml": {"rf_fault": ml["fault_type"], "rf_conf": round(ml["confidence"], 2),
                    "symptoms": {self.kg.g.nodes[s]["label"]: c for s, c in symptoms.items()}},
         })
+        label = (self.kg.fault_label(fault_id) if fault_id else "anomaly") if status == "fault" else None
         if status == "fault" and self.last_status != "fault":
-            db.open_incident(msg["machine_id"], msg["ts"],
-                             self.kg.fault_label(fault_id) if fault_id else "anomaly",
+            db.open_incident(msg["machine_id"], msg["ts"], label,
                              json.dumps({"top_dev": [[k, round(v, 2)] for k, v, *_ in top_dev[:5]]}))
+        elif status == "fault" and label != self.last_label:
+            db.relabel_open_incident(msg["machine_id"], label)
+        if label:
+            self.last_label = label
         if status == "healthy" and self.last_status in ("warning", "fault"):
             db.close_open_incident(msg["machine_id"], msg["ts"])
         self.last_status = status

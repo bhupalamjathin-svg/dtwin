@@ -5,13 +5,17 @@ cheapest model that can answer it well:
 
     status    -> answered straight from live data, no LLM (instant, exact numbers)
     explain   -> local model through Ollama (offline)
-    deep      -> NVIDIA cloud model when a key is set and the internet works
+    deep      -> cloud model when a key is set and the internet works: Qualcomm AI Inference Suite first
+                 (if QUALCOMM_API_KEY is set), then NVIDIA, then the local model
     identity  -> fixed answer about the assistant itself
     offtopic  -> polite refusal
 
 If a model fails, the next one in the chain answers instead, so the chat never goes dead.
 
 Settings come from environment variables or a .env file in the project folder:
+    QUALCOMM_API_KEY      key from the Qualcomm Cloud AI playground (aisuite.cirrascale.com), optional
+    QUALCOMM_URL          default https://aisuite.cirrascale.com/apis/v2 (OpenAI-compatible)
+    QUALCOMM_MODEL        model name(s), comma separated; default Llama-3.3-70B,Llama-3.1-8B
     NVIDIA_API_KEY        nvapi-... key from build.nvidia.com (optional)
     NVIDIA_MODEL          default meta/llama-3.1-70b-instruct
     NVIDIA_VISION_MODEL   default meta/llama-3.2-11b-vision-instruct
@@ -67,6 +71,89 @@ SELF_URL = os.getenv("DTWIN_SELF_URL", "http://127.0.0.1:8000")
 
 def nvidia_key():
     return os.getenv("NVIDIA_API_KEY", "").strip()
+
+
+# ---------------------------------------------------------------- Qualcomm AI Inference Suite (cloud)
+# Runs on Qualcomm Cloud AI accelerators; the API is OpenAI-compatible, so it is asked like NVIDIA.
+QUALCOMM_URL = (os.getenv("QUALCOMM_URL") or "https://aisuite.cirrascale.com/apis/v2").rstrip("/")
+QUALCOMM_MODELS = [m.strip() for m in (os.getenv("QUALCOMM_MODEL") or "Llama-3.3-70B,Llama-3.1-8B").split(",") if m.strip()]
+QUALCOMM_MODEL = QUALCOMM_MODELS[0]
+_qc_found = {"at": 0.0, "ids": []}
+
+
+def qualcomm_key():
+    return os.getenv("QUALCOMM_API_KEY", "").strip()
+
+
+async def _qc_discover(client, key) -> list:
+    """Ask the Qualcomm endpoint which models it serves (at most every 10 minutes)."""
+    if time.time() - _qc_found["at"] < 600:
+        return _qc_found["ids"]
+    _qc_found["at"] = time.time()
+    try:
+        r = await client.get(f"{QUALCOMM_URL}/models", headers={"Authorization": f"Bearer {key}"})
+        data = r.json()
+        if isinstance(data, dict) and isinstance(data.get("llm"), list):
+            items = data["llm"]                     # Qualcomm AI Suite: {"llm": [...], "embedding": [...], ...}
+        else:
+            items = data.get("data", []) if isinstance(data, dict) else data   # OpenAI style: {"data": [{"id": ...}]}
+        ids = [(m.get("id") or m.get("name") or "") if isinstance(m, dict) else str(m) for m in items or []]
+        ids = [i for i in ids if i and not any(w in i.lower() for w in ("embed", "bge", "rerank", "whisper",
+                                                                        "diffusion", "sdxl", "flux"))]
+        # reasoning models (R1, QwQ) think at length before answering: try them last
+        ids.sort(key=lambda i: any(w in i.lower() for w in ("r1", "qwq", "reason")))
+        _qc_found["ids"] = ids[:6]
+    except Exception:
+        pass
+    return _qc_found["ids"]
+
+
+async def ask_qualcomm(question: str, state: dict, history: dict | None = None) -> tuple[str, str]:
+    """Ask a model on the Qualcomm AI Inference Suite. Returns (answer, model id)."""
+    global QUALCOMM_MODEL
+    key = qualcomm_key()
+    if not key:
+        raise RuntimeError("no QUALCOMM_API_KEY set")
+    user = f"LIVE STATE:\n{json.dumps(_compact(state))}"
+    if history:
+        user += f"\n\nRECENT HISTORY SUMMARY:\n{json.dumps(history, default=str)[:6000]}"
+    user += f"\n\nQUESTION: {question}"
+    errors = []
+    hdr = {"Authorization": f"Bearer {key}"}
+    async with httpx.AsyncClient(timeout=httpx.Timeout(25, connect=6)) as client:
+        order = [QUALCOMM_MODEL] + [m for m in QUALCOMM_MODELS if m != QUALCOMM_MODEL]
+        order += [m for m in await _qc_discover(client, key) if m not in order]
+        for model in order:
+            system = SYSTEM.format(identity=f"You are {model}, running on Qualcomm Cloud AI accelerators, used here for "
+                                            "clear explanations and deeper analysis.").replace(
+                "at most 3 short sentences", "at most 5 short sentences")
+            messages = [{"role": "system", "content": system}, *L.history_messages(state), {"role": "user", "content": user}]
+            try:
+                r = await client.post(f"{QUALCOMM_URL}/chat/completions", headers=hdr,
+                                      json={"model": model, "messages": messages, "temperature": 0.2, "max_tokens": 700})
+                if r.status_code == 404 and "model" not in r.text.lower():
+                    # endpoint without /chat/completions: plain completions with one prompt
+                    prompt = system + "\n\n" + user + "\n\nANSWER:"
+                    r = await client.post(f"{QUALCOMM_URL}/completions", headers=hdr,
+                                          json={"model": model, "prompt": prompt, "temperature": 0.2, "max_tokens": 700})
+            except httpx.TimeoutException:
+                errors.append(f"{model}: timed out")
+                continue
+            if r.status_code in (401, 403):
+                raise RuntimeError(f"Qualcomm key rejected (HTTP {r.status_code}). Make a new key in the playground and put it in .env")
+            if r.status_code < 400:
+                data = r.json()
+                text, why = _msg_text(data)
+                if not text:
+                    choice = (data.get("choices") or [{}])[0]
+                    text = L.clean_answer(choice.get("text") or "")
+                if text:
+                    QUALCOMM_MODEL = model
+                    return text, model
+                errors.append(f"{model}: {why}")
+                continue
+            errors.append(f"{model}: HTTP {r.status_code} {r.text[:120]}")
+    raise RuntimeError("; ".join(errors[-3:]) or "no Qualcomm model answered")
 
 
 # ---------------------------------------------------------------- routes
@@ -206,7 +293,7 @@ def answer_from_data(q: str, state: dict) -> str:
 
 
 IDENTITY = ("I'm the maintenance assistant for this rig. Questions are routed by meaning: status questions are answered "
-            "straight from live data; explanations, work orders and summaries go to NVIDIA's cloud model when the internet "
+            "straight from live data; explanations, work orders and summaries go to a cloud model ({cloud}) when the internet "
             "works, and to the local {local} model on this laptop when it doesn't. The diagnosis itself comes from the "
             "knowledge graph, and I never control the machine.")
 
@@ -433,10 +520,12 @@ async def route_question(question: str, state: dict) -> dict:
     t0 = time.perf_counter()
     state = _with_safety(state or {})
     route, how = await classify(question)
+    cloud = (["qualcomm"] if qualcomm_key() else []) + (["nvidia"] if nvidia_key() else [])
     chain = {
         "status": ["data"],
-        "explain": ["nvidia", "local"] if PREFER == "cloud" and nvidia_key() else ["local", "nvidia"],   # if both fail, the dashboard's built-in rules answer
-        "deep": ["nvidia", "local"],
+        # if every model fails, the dashboard's built-in rules answer
+        "explain": cloud + ["local"] if PREFER == "cloud" and cloud else ["local"] + cloud,
+        "deep": cloud + ["local"],
         "identity": ["identity"],
         "offtopic": ["offtopic"],
     }[route]
@@ -446,12 +535,18 @@ async def route_question(question: str, state: dict) -> dict:
             if step == "data":
                 answer, model = answer_from_data(question, state), "live data (no LLM)"
             elif step == "identity":
-                answer, model = IDENTITY.format(local=await L.pick_local_model()), "fixed answer"
+                names = (["Qualcomm Cloud AI"] if qualcomm_key() else []) + (["NVIDIA"] if nvidia_key() else [])
+                answer = IDENTITY.format(local=await L.pick_local_model(), cloud=", then ".join(names) or "none set up")
+                model = "fixed answer"
             elif step == "offtopic":
                 answer, model = OFFTOPIC, "fixed answer"
             elif step == "local":
                 answer = await ask_llm(question, state)
                 model = f"local {L.MODEL}"
+            elif step == "qualcomm":
+                history = await _history_digest() if route == "deep" else None
+                answer, used = await ask_qualcomm(question, state, history)
+                model = f"Qualcomm {used}"
             else:
                 history = await _history_digest() if route == "deep" else None
                 answer, used = await ask_nvidia(question, state, history)
@@ -477,7 +572,7 @@ async def warm_up():
         await _embed(["warm up"])
     except Exception:
         pass
-    if nvidia_key() and PREFER == "cloud":
+    if (nvidia_key() or qualcomm_key()) and PREFER == "cloud":
         return          # the cloud answers first; load the big local model only if it is ever needed
     try:
         model = await L.pick_local_model()
@@ -499,6 +594,7 @@ async def router_status() -> dict:
         pass
     return {**local, "embed_model": EMBED_MODEL, "embed_ready": embed_ready, "embed_error": None if embed_ready else _embed_error,
             "nvidia_key_set": bool(nvidia_key()), "nvidia_model": NVIDIA_MODEL, "nvidia_models": NVIDIA_MODELS, "prefer": PREFER,
+            "qualcomm_key_set": bool(qualcomm_key()), "qualcomm_model": QUALCOMM_MODEL, "qualcomm_url": QUALCOMM_URL,
             "nvidia_vision_model": NVIDIA_VISION_MODEL}
 
 
@@ -520,14 +616,22 @@ async def self_test() -> dict:
         _, used = await ask_nvidia("In five words, is the machine healthy?", state)
         NV_TEST["model"] = used
 
+    async def qualcomm():
+        _, used = await ask_qualcomm("In five words, is the machine healthy?", state)
+        NV_TEST["qualcomm"] = used
+
     jobs = [timed("embedding", EMBED_MODEL, _embed(["self test"])),
             timed("local", lambda: L.MODEL, ask_llm("In five words, is the machine healthy?", state))]
+    if qualcomm_key():
+        jobs.append(timed("qualcomm", lambda: NV_TEST.get("qualcomm") or QUALCOMM_MODEL, qualcomm()))
     if nvidia_key():
         jobs.append(timed("nvidia", lambda: NV_TEST.get("model") or NVIDIA_MODEL, nvidia()))
         if time.time() - VISION_OK["at"] >= 600:
             jobs.append(timed("vision", lambda: NVIDIA_VISION_MODEL,
                               _vision_call("What two colours are in this image? Answer in three words.", TEST_JPEG, max_tokens=20)))
     out = dict(await asyncio.gather(*jobs))
+    if not qualcomm_key():
+        out["qualcomm"] = {"ok": False, "model": QUALCOMM_MODEL, "error": "No QUALCOMM_API_KEY in .env (optional)"}
     if not nvidia_key():
         out["nvidia"] = {"ok": False, "model": NVIDIA_MODEL, "error": "No NVIDIA_API_KEY in .env"}
         out["vision"] = {"ok": False, "model": NVIDIA_VISION_MODEL, "error": "needs NVIDIA_API_KEY"}

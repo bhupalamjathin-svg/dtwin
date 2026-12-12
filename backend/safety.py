@@ -21,6 +21,7 @@ import uuid
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
 
+from backend import alerts
 from backend.router import describe_image, nvidia_key, self_test, verify_hazard, warm_up
 _warm_task = []
 
@@ -115,6 +116,7 @@ async def report(ev: SafetyEvent):
         STATE["stopped"] = True
         STATE["stopped_by"] = {k: v for k, v in event.items() if not k.startswith("_")}
         STATE["stopped_at"] = now
+        alerts.on_safety_stop(STATE["stopped_by"], ev.snapshot)
     return _public_state()
 
 
@@ -225,6 +227,10 @@ async def hw_post(r: HwReading):
         HW["humidity"] = round(r.humidity, 1)
     HW["port"] = r.port or HW["port"]
     HW["ts"] = time.time()
+    level = hw_level()
+    if level == "alarm" and HW.get("_level") != "alarm":
+        alerts.on_temperature(HW["temp_c"], TEMP_ALARM)
+    HW["_level"] = level
     return {"ok": True}
 
 
@@ -243,7 +249,7 @@ def hw_level():
 
 @safety_router.get("/hw/latest")
 async def hw_latest():
-    return {**HW, "fresh": time.time() - HW["ts"] < 10, "level": hw_level(),
+    return {**{k: v for k, v in HW.items() if not k.startswith("_")}, "fresh": time.time() - HW["ts"] < 10, "level": hw_level(),
             "warn_c": TEMP_WARN, "alarm_c": TEMP_ALARM}
 
 

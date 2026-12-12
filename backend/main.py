@@ -2,7 +2,7 @@ import asyncio
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
-from backend import db, pipeline
+from backend import alerts, db, pipeline
 
 class Manager:
     def __init__(self): self.clients = set()
@@ -27,6 +27,7 @@ app = FastAPI(title="Digital Twin backend — Person 2", lifespan=lifespan)
 async def ingest(msg: dict):
     out = engine.process(msg)
     db.insert_telemetry(out)
+    alerts.on_machine_state(out)
     await manager.broadcast(out)
     return out
 
@@ -65,6 +66,19 @@ async def ask(body: AskIn):
     except Exception as e:
         # The dashboard falls back to its built-in answers when answer is None
         return {"answer": None, "error": str(e)}
+
+
+@app.get("/alerts/status")
+def alerts_status():
+    return {"enabled": alerts.enabled(), "channels": alerts.channels(), "cooldown_s": alerts.COOLDOWN, "log": alerts.LOG[:10]}
+
+
+@app.post("/alerts/test")
+async def alerts_test():
+    if not alerts.enabled():
+        return {"sent": False, "reason": "Set NTFY_TOPIC (or TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID) in .env, then restart"}
+    alerts.notify("test", "✅ Vyuha digital twin: phone alerts are working.", force=True)
+    return {"sent": True, "channels": alerts.channels(), "note": "check your phone; GET /alerts/status shows the result"}
 
 
 @app.get("/llm/status")

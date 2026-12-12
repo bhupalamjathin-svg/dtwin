@@ -20,6 +20,8 @@ def main():
     ap.add_argument("--fault", choices=list(FAULTS), default="bearing")
     ap.add_argument("--after", type=float, default=15)
     ap.add_argument("--hz", type=float, default=10)
+    ap.add_argument("--ramp", type=float, default=3,
+                    help="seconds the fault takes to grow to full size (try 25 on stage so the warning shows first)")
     a = ap.parse_args()
     t0, faulting, told = time.time(), False, False
     while True:
@@ -29,10 +31,12 @@ def main():
             print(f">>> FAULT INJECTED: {a.fault}")
         f, cur, temp, rpm = dict(BASE), 0.81, 36.2, 2850.0
         if faulting:
-            d, r = FAULTS[a.fault], min(1.0, (t - a.after) / 3)   # 3 s physical ramp
+            d, r = FAULTS[a.fault], min(1.0, (t - a.after) / max(a.ramp, 0.1))   # fault grows over --ramp seconds
             for k, v in d.items():
                 if k == "fft_to":
-                    f["fft_peak_hz"] = BASE["fft_peak_hz"] + (v - BASE["fft_peak_hz"]) * r
+                    # a new spectral line (2x, bearing band) grows until it overtakes 1x: the dominant
+                    # peak jumps to it, it does not slide through the frequencies in between
+                    f["fft_peak_hz"] = v if r >= 0.35 else BASE["fft_peak_hz"]
                 else:
                     f[k] = BASE[k] * (1 + (v - 1) * r)
             if a.fault == "overload":

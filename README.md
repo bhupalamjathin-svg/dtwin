@@ -83,6 +83,12 @@ uvicorn backend.main:app --reload --host 0.0.0.0 --port 8000 --no-access-log
 python scripts/run_fake_machine.py --fault imbalance --after 15
 ```
 
+On stage, add `--ramp 25`: the fault then grows over 25 seconds, so the audience sees the health score slide through **warning** before the **fault** alarm, which is the early-warning story. Without it the fault reaches full size in 3 seconds.
+
+```bash
+python scripts/run_fake_machine.py --fault bearing --after 20 --ramp 25
+```
+
 Open **http://localhost:8000/** in your normal browser (on Windows too, while the backend runs in WSL). The machine runs healthy, then at about 15 seconds the alarm fires and the faulty part turns red.
 
 Always open the dashboard through the server, never by double-clicking `index.html`: browsers block the 3D model and the camera models on pages opened as files.
