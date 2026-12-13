@@ -1,0 +1,8 @@
+{
+  "imgsz": 640,
+  "names": {
+    "0": "smoke",
+    "1": "fire"
+  },
+  "source": "rabahdev/fire-smoke-yolov8n (AGPL-3.0)"
+}
