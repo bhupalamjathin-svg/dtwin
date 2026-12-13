@@ -486,6 +486,7 @@ td.t{font:500 15px var(--num);white-space:nowrap}
 .sevents li:hover{transform:translateX(2px)}
 .sevents li.lv-warning{border-left-color:var(--warn-edge)}
 .sevents li.lv-alarm{border-left-color:var(--alarm)}
+.sevents li.lv-resume{border-left-color:var(--ok)}
 .sevents li.muted{display:block;border-left-color:var(--rule2)}
 .sevents time{font:500 13px var(--num);color:var(--ink2);white-space:nowrap;min-width:5.9em}
 .sevents .ttl{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1142,7 +1143,7 @@ function renderHealth(d){
   const el = $('healthNum'); tweenNum(el, hv); el.className = z;
   $('healthWhen').textContent = d.source === 'simulation' ? 'simulated' : d.source ? 'from ' + d.source : '';
   $('marker').style.left = hv + '%';
-  $('healthNote').textContent = SAFE.stopped ? 'The machine is stopped by the safety system, not by a fault. Clear the area and reset the stop to run again.'
+  $('healthNote').textContent = SAFE.stopped ? (SAFE.by && SAFE.by.kind === 'hand' && (SAFE.resumeIn != null || !SAFE.backend) ? 'The machine is stopped by the safety system, not by a fault. It restarts by itself once the hand is out of the danger zone.' : 'The machine is stopped by the safety system, not by a fault. Clear the area and reset the stop to run again.')
     : z === 'fault' ? 'Below the alarm limit. Keep the speed limit until the work order is closed.'
     : z === 'warning' ? 'Below the warning limit. The trend is being watched under reduced load.'
     : d.action_taken && S.status !== 'healthy' ? 'Looks normal only because the speed limit is holding the fault down. Fix the fault before running at full speed.'
@@ -1476,7 +1477,8 @@ async function pollSafety(){
     if (!r.ok) throw new Error(r.status);
     const j = await r.json();
     SAFE.backend = true;
-    Object.assign(SAFE, { by:j.stopped_by, at:j.stopped_at, active:j.active || [], events:j.events || [] });
+    Object.assign(SAFE, { by:j.stopped_by, at:j.stopped_at, active:j.active || [], events:j.events || [],
+      autoResume:j.auto_resume ?? 0, resumeIn:j.resume_in ?? null });
     SAFE.stopped = !!j.stopped || !!SAFE.localStop;
   } catch {
     SAFE.backend = false;
@@ -1497,6 +1499,14 @@ function setLocalVision(st, source){
       SAFE.localStop = { kind, title:titles[kind], source, ts:Date.now() / 1000, level:'alarm' };
       SAFE.events.unshift({ ...SAFE.localStop, id:'local' + Date.now() });
     }
+    // a local hand stop also clears itself once no hand has been seen for a few seconds
+    if (st.hand && st.hand !== 'clear') SAFE.localHandSeen = Date.now();
+    const wait = (SAFE.autoResume || 3) * 1000;
+    if (SAFE.localStop && SAFE.localStop.kind === 'hand' && st.hand === 'clear' && Date.now() - (SAFE.localHandSeen || 0) >= wait){
+      SAFE.events.unshift({ kind:'hand', level:'resume', source, ts:Date.now() / 1000, id:'local' + Date.now(),
+        title:'Auto-resumed', description:`No hand in the danger zone for ${wait / 1000} s, so the machine restarted.` });
+      SAFE.localStop = null;
+    }
     SAFE.stopped = !!SAFE.localStop;
     if (SAFE.localStop){ SAFE.by = SAFE.localStop; SAFE.at = SAFE.localStop.ts; }
   }
@@ -1516,9 +1526,14 @@ function renderSafety(){
   b.hidden = !SAFE.stopped;
   if (SAFE.stopped && by){
     $('sbTitle').textContent = 'Safety stop: ' + by.title;
+    const autoHand = by.kind === 'hand' && (SAFE.backend ? SAFE.resumeIn != null : true);
+    const secs = SAFE.autoResume || 3;
+    const next = !autoHand ? ' Clear the area, then reset.'
+      : SAFE.backend && SAFE.resumeIn < secs ? ` No hand seen: resuming in ${Math.ceil(SAFE.resumeIn)} s.`
+      : ` It resumes by itself ${secs} s after the hand leaves the zone.`;
     $('sbText').textContent = SAFE.msg || (SAFE.backend
-      ? `Seen by the ${SOURCE_WORD[by.source] || by.source} at ${t(SAFE.at)}. The stop was sent to the machine. Clear the area, then reset.`
-      : `Seen by the ${SOURCE_WORD[by.source] || by.source}. The backend is not reachable, so the stop could not be sent to the machine.`);
+      ? `Seen by the ${SOURCE_WORD[by.source] || by.source} at ${t(SAFE.at)}. The stop was sent to the machine.` + next
+      : `Seen by the ${SOURCE_WORD[by.source] || by.source}. The backend is not reachable, so the stop could not be sent to the machine.` + (autoHand ? next : ''));
   }
   // motor
   const m = $('motorState'), mt = $('motorTxt'), rpm = S.rpm || 0;
@@ -1542,8 +1557,8 @@ function renderSafety(){
     SAFE.evKey = key;
     const tm = s => s ? new Date(s * 1000).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit', second:'2-digit' }) : '';
     $('safeEvents').innerHTML = ev.length ? ev.map(e => {
-      const lvl = e.level === 'warning' ? 'warning' : 'alarm';
-      const tag = lvl === 'warning' ? '<span class="chip warn">warning</span>' : '<span class="chip stop">stop</span>';
+      const lvl = e.level === 'warning' ? 'warning' : e.level === 'resume' ? 'resume' : 'alarm';
+      const tag = lvl === 'warning' ? '<span class="chip warn">warning</span>' : lvl === 'resume' ? '<span class="chip ok">resumed</span>' : '<span class="chip stop">stop</span>';
       const ver = e.via ? '<span class="chip acc">AI checked</span>' : '';
       return `<li class="lv-${lvl}"><time>${tm(e.ts)}</time><span class="ttl">${esc(e.title)}</span><span class="tags">${ver}${tag}</span>`
         + `<span class="src">${esc(cap(SOURCE_WORD[e.source] || e.source || ''))}${e.via ? ' · ' + esc(e.via) : ''}</span>`

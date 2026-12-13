@@ -6,15 +6,18 @@ module is the single place that decides whether the machine must STOP:
     POST /safety            report an event {kind, level, confidence, source, snapshot?}
     GET  /safety/state      current safety state (dashboard polls this)
     GET  /safety/command    what the machine must do right now ({"cmd": "stop"} or {"cmd": "run"})
-    POST /safety/reset      clear the stop once the area is clear (a person must press it)
+    POST /safety/reset      clear the stop once the area is clear (a person presses it)
     POST /safety/verify     second opinion from the NVIDIA vision model on a possible fire or smoke
     POST /safety/frame      a phone camera posts its latest annotated JPEG
     GET  /safety/frame.jpg  the dashboard shows the phone's view
 
-A safety stop is latched: it stays until someone resets it. It always overrides the AI and the
-speed limit. The MCU should also stop on its own if it hears nothing from the backend.
+A safety stop is latched. Fire, smoke and the stop button stay latched until someone resets them.
+A hand stop resumes on its own once no hand has been seen for AUTO_RESUME seconds
+(DTWIN_AUTO_RESUME in .env; 0 turns this off, so hand stops also need a manual reset).
+A stop always overrides the AI and the speed limit. The MCU should also stop on its own if it hears nothing from the backend.
 """
 import asyncio
+import os
 import time
 import uuid
 
@@ -33,9 +36,14 @@ STATE = {
     "stopped_at": None,
     "active": {},              # (source, kind) -> latest event while it is still being seen
     "events": [],              # newest first, capped
+    "hand_seen": 0.0,          # last time any camera reported a hand (warning or alarm)
 }
 _frame = {"bytes": None, "ts": 0.0, "source": None}
 ACTIVE_TIMEOUT = 3.0           # seconds without a report before a detection counts as cleared
+try:
+    AUTO_RESUME = max(0.0, float(os.getenv("DTWIN_AUTO_RESUME", "3")))   # hand stops only; 0 = off
+except ValueError:
+    AUTO_RESUME = 3.0
 
 KIND_WORDS = {"hand": "Hand in danger zone", "hand_near": "Hand approaching the machine",
               "fire": "Fire detected", "smoke": "Smoke detected", "button": "Emergency stop button pressed"}
@@ -63,12 +71,41 @@ def _prune():
     now = time.time()
     for k in [k for k, e in STATE["active"].items() if now - e["ts"] > ACTIVE_TIMEOUT]:
         del STATE["active"][k]
+    _auto_resume(now)
+
+
+def _hand_stop() -> bool:
+    by = STATE["stopped_by"]
+    return bool(STATE["stopped"] and by and by.get("kind") == "hand" and AUTO_RESUME > 0)
+
+
+def _resume_in(now: float):
+    """Seconds left before a hand stop clears itself, or None if this stop will not auto-resume."""
+    if not _hand_stop():
+        return None
+    if any(e["kind"] == "hand" for e in STATE["active"].values()):
+        return AUTO_RESUME                      # hand still in view: the countdown has not started
+    return max(0.0, AUTO_RESUME - (now - STATE["hand_seen"]))
+
+
+def _auto_resume(now: float):
+    left = _resume_in(now)
+    if left is None or left > 0:
+        return
+    by = STATE["stopped_by"]
+    STATE["stopped"], STATE["stopped_by"], STATE["stopped_at"] = False, None, None
+    STATE["events"].insert(0, {"id": uuid.uuid4().hex[:8], "ts": now, "kind": "hand", "level": "resume",
+                               "source": by.get("source"), "confidence": None, "description": None,
+                               "title": "Auto-resumed", "description": f"No hand in the danger zone for {AUTO_RESUME:g} s, so the machine restarted."})
+    del STATE["events"][200:]
+    alerts.on_safety_resume(by, AUTO_RESUME)
 
 
 def _public_state():
     _prune()
     return {
         "stopped": STATE["stopped"], "stopped_by": STATE["stopped_by"], "stopped_at": STATE["stopped_at"],
+        "auto_resume": AUTO_RESUME, "resume_in": _resume_in(time.time()),
         "active": list(STATE["active"].values()),
         "events": [{k: v for k, v in e.items() if not k.startswith("_")} for e in STATE["events"][:30]],
         "frame_ts": _frame["ts"], "frame_source": _frame["source"],
@@ -77,6 +114,7 @@ def _public_state():
 
 def command():
     """For the MCU path: include this in the /ingest reply, or let the MCU poll /safety/command."""
+    _prune()                                     # lets a hand stop clear itself even if no dashboard is open
     return {"cmd": "stop", "reason": STATE["stopped_by"]["title"]} if STATE["stopped"] else None
 
 
@@ -95,6 +133,8 @@ async def report(ev: SafetyEvent):
     if ev.level == "clear":
         STATE["active"].pop(key, None)
         return _public_state()
+    if ev.kind == "hand":
+        STATE["hand_seen"] = now                 # any hand sighting restarts the auto-resume countdown
 
     kind_word = "hand" if ev.kind == "hand" and ev.level == "alarm" else ("hand_near" if ev.kind == "hand" else ev.kind)
     prev = STATE["active"].get(key)
@@ -112,6 +152,10 @@ async def report(ev: SafetyEvent):
     else:
         STATE["active"][key] = {**prev, "ts": now, "confidence": ev.confidence}
 
+    if ev.level == "alarm" and STATE["stopped"] and ev.kind != "hand" and _hand_stop():
+        # fire/smoke/button during a hand stop: the stop now needs a manual reset
+        STATE["stopped_by"] = {k: v for k, v in event.items() if not k.startswith("_")}
+        alerts.on_safety_stop(STATE["stopped_by"], ev.snapshot)
     if ev.level == "alarm" and not STATE["stopped"]:
         STATE["stopped"] = True
         STATE["stopped_by"] = {k: v for k, v in event.items() if not k.startswith("_")}

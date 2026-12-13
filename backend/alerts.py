@@ -63,6 +63,7 @@ def _log(kind, ok, detail):
 
 
 TITLES = {"fault": ("Machine fault", "high", "warning"), "recovered": ("Machine recovered", "default", "white_check_mark"),
+          "resumed": ("Machine resumed", "default", "white_check_mark"),
           "safety": ("SAFETY STOP", "urgent", "rotating_light"), "temperature": ("Overheating", "high", "thermometer"),
           "test": ("Vyuha test", "default", "bell")}
 
@@ -150,8 +151,22 @@ def on_safety_stop(event: dict, snapshot: str | None = None):
     text = f"🛑 SAFETY STOP: {event.get('title', 'safety stop')}\nSource: {event.get('source', '?')}"
     if event.get("confidence") is not None:
         text += f", confidence {round(float(event['confidence']) * 100)}%"
-    text += "\nThe motor is stopped. Reset on the dashboard once the area is clear."
+    auto = event.get("kind") == "hand" and _auto_resume_s() > 0
+    text += (f"\nThe motor is stopped. It restarts by itself once no hand is seen for {_auto_resume_s():g} s."
+             if auto else "\nThe motor is stopped. Reset on the dashboard once the area is clear.")
     notify("safety", text, snapshot, force=True)       # a stop is always worth a message
+
+
+def _auto_resume_s() -> float:
+    try:
+        return max(0.0, float(os.getenv("DTWIN_AUTO_RESUME", "3")))
+    except ValueError:
+        return 3.0
+
+
+def on_safety_resume(event: dict, seconds: float):
+    notify("resumed", f"▶️ Machine resumed: no hand in the danger zone for {seconds:g} s "
+                      f"(stopped for: {event.get('title', 'safety stop')})", force=True)
 
 
 def on_temperature(temp_c: float, limit: float):
