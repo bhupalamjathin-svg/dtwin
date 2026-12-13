@@ -19,37 +19,61 @@ import urllib.parse
 
 from arduino.app_utils import App, Bridge
 
-BACKEND = "https://leaf-practice-catering-paragraph.trycloudflare.com"   # <- your cloudflared link
+# Addresses of the laptop backend, tried in order; the first one that answers is used.
+#   1. laptop on the same Wi-Fi (fast, steady): run scripts/setup_lan.ps1 once on Windows, it prints this line
+#   2. the cloudflared link (changes every time cloudflared restarts)
+BACKENDS = [
+    "http://LAPTOP-IP:8000",
+    "https://leaf-practice-catering-paragraph.trycloudflare.com",
+]
 
 MODES = {"RUN": 0, "WARN": 1, "ALARM": 2, "STOP": 3}
 S = {"reading": None, "button": None, "sent": None, "mode": None, "fails": 0, "online": None, "shown": 0}
-URL = urllib.parse.urlparse(BACKEND)
+_urls = [urllib.parse.urlparse(u) for u in BACKENDS if "LAPTOP-IP" not in u and "CHANGE-ME" not in u]
+_cur = [0]
 _conn = [None]
+BACKEND = _urls[0].geturl() if _urls else "(none set)"
+
+
+def _connect(u, timeout):
+    cls = http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection
+    return cls(u.hostname, u.port, timeout=timeout)
 
 
 def api(method, path, body=None, timeout=4):
-    """One request over a kept-open connection; reconnects once if the connection went stale."""
-    for attempt in (1, 2):
+    """One request over a kept-open connection. If the current address fails twice, the next
+    address in BACKENDS is tried, so a dead tunnel or a changed Wi-Fi does not stop the board."""
+    if not _urls:
+        raise RuntimeError("no backend address set in BACKENDS")
+    last = None
+    for attempt in range(2 * len(_urls)):
+        u = _urls[_cur[0]]
         try:
             if _conn[0] is None:
-                cls = http.client.HTTPSConnection if URL.scheme == "https" else http.client.HTTPConnection
-                _conn[0] = cls(URL.hostname, URL.port, timeout=timeout)
+                _conn[0] = _connect(u, timeout)
             data = json.dumps(body) if body is not None else None
             _conn[0].request(method, path, body=data, headers={
-                "Content-Type": "application/json", "User-Agent": "vyuha-unoq/1.1", "Connection": "keep-alive"})
+                "Content-Type": "application/json", "User-Agent": "vyuha-unoq/1.2", "Connection": "keep-alive"})
             r = _conn[0].getresponse()
             text = r.read().decode(errors="ignore")
             if r.status >= 400:
                 raise RuntimeError(f"HTTP {r.status}: {text[:120]}")
+            if S.get("using") != u.geturl():
+                S["using"] = u.geturl()
+                print("[vyuha] using backend", S["using"])
             return json.loads(text or "{}")
-        except (http.client.HTTPException, OSError) as e:
+        except (http.client.HTTPException, OSError, RuntimeError) as e:
+            last = e
             try:
                 _conn[0].close()
             except Exception:
                 pass
             _conn[0] = None
-            if attempt == 2:
-                raise e
+            if isinstance(e, RuntimeError) and str(e).startswith("HTTP 4"):
+                raise                                   # the backend answered: not a connection problem
+            if attempt % 2 == 1:                        # this address failed twice: try the next one
+                _cur[0] = (_cur[0] + 1) % len(_urls)
+    raise last
 
 
 # called from the Bridge thread: only store, the loop does the network calls
@@ -68,7 +92,35 @@ def on_log(text):
 Bridge.provide("reading", on_reading)
 Bridge.provide("button", on_button)
 Bridge.provide("log", on_log)
-print("[vyuha] backend:", BACKEND)
+
+# ---- Edge AI: the Random Forest + Isolation Forest run here on the Qualcomm chip (see edge_ml.py) ----
+from edge_ml import EdgeRunner
+EDGE_EVERY = 5.0                     # seconds between on-board inferences
+EDGE = EdgeRunner(api=lambda m, p, timeout=30: api(m, p, timeout=timeout))
+S["edge_at"] = 0.0
+
+
+def edge_step():
+    """One on-device inference. Runs with or without the laptop; reports only when online."""
+    if time.time() - S["edge_at"] < EDGE_EVERY:
+        return
+    S["edge_at"] = time.time()
+    try:
+        r = EDGE.step()
+    except Exception as e:
+        print("[edge] inference failed:", e)
+        return
+    if not r:
+        return
+    print(f"[edge] {r['sample']}: {r['pred']} ({r['confidence']:.0%}) true {r['true_label']} "
+          f"{'OK' if r['correct'] else 'WRONG'} | anomaly {r['anomaly']} | {r['total_ms']} ms on board "
+          f"| running accuracy {r['running_accuracy']:.0%} of {r['count']}")
+    if S.get("online"):
+        try:
+            api("POST", "/edge/result", r)
+        except Exception as e:
+            print("[edge] could not report:", e)
+print("[vyuha] backend addresses:", ", ".join(u.geturl() for u in _urls) or "NONE: set BACKENDS")
 try:
     _udc = glob.glob("/sys/class/udc/*/state")
     print("[vyuha] USB port check:", ", ".join(f"{f.split('/')[4]}={open(f).read().strip()}" for f in _udc) if _udc
@@ -112,6 +164,7 @@ def laptop_on_usb():
 
 
 def loop():
+    edge_step()
     if S["pins"] and time.time() - S["pins_at"] > 10:     # resend now and then (the sketch may have restarted)
         send_pins()
     usb = laptop_on_usb()

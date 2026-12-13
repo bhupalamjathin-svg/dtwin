@@ -169,13 +169,13 @@ body.sim .simtag{display:inline-block}
 .grid[data-tab="overview"]>[data-in~="overview"],.grid[data-tab="trends"]>[data-in~="trends"],.grid[data-tab="diag"]>[data-in~="diag"],
 .grid[data-tab="camera"]>[data-in~="camera"],.grid[data-tab="assistant"]>[data-in~="assistant"]{display:flex}
 .grid.anim>[data-in]{animation:rise .42s var(--ease) both;animation-delay:calc(var(--i,0) * 55ms)}
-.sheet{grid-area:draw}.read{grid-area:read}.camcol{grid-area:cam}.trends{grid-area:trend}.kg{grid-area:kg}.wo{grid-area:wo}.log{grid-area:log}.ask{grid-area:ask}.models{grid-area:models}
+.edge{grid-area:edge}.sheet{grid-area:draw}.read{grid-area:read}.camcol{grid-area:cam}.trends{grid-area:trend}.kg{grid-area:kg}.wo{grid-area:wo}.log{grid-area:log}.ask{grid-area:ask}.models{grid-area:models}.mlres{grid-area:ml}
 .camcol{flex-direction:column;gap:14px;min-width:0}
 .camcol>.panel{display:flex}
 /* every tab names its areas at every width, so no phantom grid columns appear */
 .grid[data-tab="overview"]{grid-template-areas:"draw" "read" "cam" "trend" "ask"}
 .grid[data-tab="trends"]{grid-template-areas:"trend"}
-.grid[data-tab="diag"]{grid-template-areas:"read" "kg" "wo" "log"}
+.grid[data-tab="diag"]{grid-template-areas:"read" "kg" "wo" "ml" "edge" "log"}
 .grid[data-tab="camera"]{grid-template-areas:"cam"}
 .grid[data-tab="assistant"]{grid-template-areas:"ask" "models"}
 .panel{flex-direction:column;background:var(--panel-bg);border:1px solid var(--rule2);border-radius:var(--r);padding:16px 18px;min-width:0;box-shadow:var(--shadow);transition:border-color .2s,box-shadow .2s}
@@ -218,7 +218,7 @@ body.sim .simtag{display:inline-block}
 .grid[data-tab="overview"] .trends h2{margin-bottom:10px}
 .grid[data-tab="overview"] .ask .chatlog{flex:1 1 0;min-height:118px;height:auto}
 @media (min-width:1100px){
-  .grid[data-tab="diag"]{grid-template-columns:minmax(330px,.9fr) minmax(0,1.6fr);grid-template-areas:"read kg" "read wo" "log log"}
+  .grid[data-tab="diag"]{grid-template-columns:minmax(330px,.9fr) minmax(0,1.6fr);grid-template-areas:"read kg" "read wo" "ml log" "edge log"}
   .grid[data-tab="camera"]{grid-template-columns:minmax(0,1fr);grid-template-areas:"cam"}
   .grid[data-tab="camera"] .camcol{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(340px,1fr);gap:14px;align-items:start}
   .grid[data-tab="assistant"]{grid-template-columns:minmax(0,1.7fr) minmax(330px,1fr);grid-template-areas:"ask models";align-items:start}
@@ -312,6 +312,18 @@ body.sim .simtag{display:inline-block}
 .sym .track{height:8px;background:var(--rule2);border-radius:4px;overflow:hidden}
 .sym .fill{height:100%;border-radius:4px;background:linear-gradient(90deg,var(--trace),var(--accent2));transition:width .5s var(--ease)}
 .sym .pct{text-align:right;font:600 14px var(--num)}
+
+/* ===== Explainable AI: feature contributions ===== */
+.xai{display:grid;gap:6px;margin-top:4px}
+.xrow{display:grid;grid-template-columns:minmax(0,9.5em) 1fr 52px;gap:10px;align-items:center;font-size:14px}
+.xrow .lab small{display:block;font:500 12px var(--num);color:var(--ink3)}
+.xbar{position:relative;height:10px;background:var(--rule2);border-radius:5px}
+.xbar::before{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:var(--ink3)}
+.xbar i{position:absolute;top:0;bottom:0;border-radius:5px;transition:left .45s var(--ease),width .45s var(--ease)}
+.xbar i.pos{background:linear-gradient(90deg,var(--trace),var(--accent2))}
+.xbar i.neg{background:var(--ink3);opacity:.7}
+.xrow .pts{text-align:right;font:600 13.5px var(--num)}
+.xcap{margin:6px 0 0;font-size:12.5px;color:var(--ink2)}
 
 /* ===== Trends ===== */
 .trend-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
@@ -417,6 +429,19 @@ td.t{font:500 15px var(--num);white-space:nowrap}
 .routes{margin:14px 0 0;padding:0;list-style:none;display:grid;gap:6px;font-size:13.5px;color:var(--ink2)}
 .routes b{color:var(--ink);font-weight:600}
 .spinner{display:inline-block;width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .8s linear infinite;vertical-align:-1px}
+
+/* ===== ML results ===== */
+.mlbig{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.mlbig div{background:var(--card);border:1px solid var(--rule2);border-radius:var(--r-sm);padding:9px 11px}
+.mlbig b{display:block;font:600 26px/1.1 var(--num);font-variant-numeric:tabular-nums}
+.mlbig small{display:block;font-size:12.5px;color:var(--ink2);margin-top:2px}
+.mlbig b.good{color:var(--ok)}
+.mlres table{font-size:13px}.mlres td,.mlres th{padding:6px 10px}
+.mlres .muted{margin-top:10px;font-size:13px}
+
+/* ===== Phone alerts ===== */
+.alertrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.alertrow small{font-size:13px;color:var(--ink2)}
 
 /* ===== Camera and safety ===== */
 .camview{position:relative;width:100%;background:var(--camview);aspect-ratio:16/9;max-height:440px;border-radius:var(--r-sm);overflow:hidden}
@@ -741,6 +766,11 @@ td.t{font:500 15px var(--num);white-space:nowrap}
     <hr class="rule ov-hide">
     <h3 class="ov-hide">What the model is reacting to</h3>
     <div class="symptoms ov-hide" id="symptoms"><p class="muted">No feature is outside its baseline.</p></div>
+
+    <hr class="rule ov-hide">
+    <h3 class="ov-hide" id="xaiTitle">Why the classifier chose this</h3>
+    <div class="xai ov-hide" id="xai"><p class="muted">Waiting for a prediction.</p></div>
+    <p class="xcap ov-hide" id="xaiCap"></p>
   </section>
 
   <div class="camcol" data-in="overview camera">
@@ -771,6 +801,8 @@ td.t{font:500 15px var(--num);white-space:nowrap}
       </dl>
       <div class="motor" id="motorState"><svg class="fanicon" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><g><path d="M12 12c0-4 1-7 4-7s2 4-4 7zM12 12c4 0 7 1 7 4s-4 2-7-4zM12 12c0 4-1 7-4 7s-2-4 4-7zM12 12c-4 0-7-1-7-4s4-2 7 4z" fill="currentColor"/></g></svg><div id="motorTxt">Motor running<small>No safety stop</small></div></div>
       <p class="modelnote ov-hide" id="modelNote">Models load when the camera starts.</p>
+      <h3 class="ov-hide">Phone alerts</h3>
+      <div class="alertrow ov-hide"><span class="chip" id="alertChip">checking…</span><button class="btn small" id="alertTest" type="button">Send test alert</button><small id="alertNote"></small></div>
       <button class="btn ov-hide" id="safeReset" type="button" disabled>Reset safety stop</button>
       <h3 class="ov-hide">Recent safety events</h3>
       <ol class="sevents" id="safeEvents"><li class="muted">No safety events yet.</li></ol>
@@ -779,7 +811,7 @@ td.t{font:500 15px var(--num);white-space:nowrap}
         <li><b>Edge AI</b> on this device watches the danger zone: MediaPipe for hands, YOLOv8 for fire and smoke.</li>
         <li>An alarm needs <b>two hits in a row</b>, so one odd frame cannot stop the machine.</li>
         <li>The backend <b>latches the stop</b>; the machine reads /safety/command and spins down.</li>
-        <li>A possible fire is <b>double-checked by NVIDIA vision</b> from one snapshot.</li>
+        <li>A possible fire is <b>double-checked by a vision model</b> (NVIDIA or local Gemma 3) from one snapshot.</li>
         <li>Reset is refused while the camera <b>still sees the hazard</b>.</li>
       </ol>
     </section>
@@ -810,6 +842,16 @@ td.t{font:500 15px var(--num);white-space:nowrap}
     <div id="woBody"><p class="muted">No open work order. One is raised automatically when the machine is speed-limited.</p></div>
   </section>
 
+  <section class="panel mlres" data-in="diag" aria-label="ML model test results">
+    <h2>ML model, tested honestly <small id="mlWhen"></small></h2>
+    <div id="mlBody"><p class="muted">Loading results…</p></div>
+  </section>
+
+  <section class="panel edge" data-in="diag" aria-label="Edge AI on the UNO Q">
+    <h2>Edge AI on the UNO Q <small id="edgeWhen"></small></h2>
+    <div id="edgeBody"><p class="muted">Waiting for the board.</p></div>
+  </section>
+
   <section class="panel log" data-in="diag" aria-label="Incident history">
     <h2>Incident history <small id="incCount"></small></h2>
     <div class="table-wrap"><table>
@@ -819,7 +861,7 @@ td.t{font:500 15px var(--num);white-space:nowrap}
   </section>
 
   <section class="panel ask" data-in="overview assistant" aria-label="Ask the machine">
-    <h2>Ask the machine <small id="askVia">NVIDIA cloud + local AI</small><button class="btn small ov-hide" id="chatClear" type="button">New chat</button></h2>
+    <h2>Ask the machine <small id="askVia">Cloud + local AI</small><button class="btn small ov-hide" id="chatClear" type="button">New chat</button></h2>
     <div class="chatlog" id="chatlog" aria-live="polite"><div class="msg sys">Ask about the current state, the cause of an alarm, or what to check.</div></div>
     <div class="suggest" id="suggest">
       <button type="button">Why is it speed-limited?</button>
@@ -839,9 +881,9 @@ td.t{font:500 15px var(--num);white-space:nowrap}
     <ul class="mlist" id="mList"><li><div><b>Checking…</b><small>Asking the backend which models are set up</small></div></li></ul>
     <ul class="routes">
       <li><b>Live-data questions</b> are answered straight from the twin's readings.</li>
-      <li><b>Explanations</b> go to an NVIDIA cloud model (picked automatically from the ones NVIDIA serves today), with local Qwen3 as the offline backup.</li>
-      <li><b>Work orders and deep questions</b> go to NVIDIA first.</li>
-      <li><b>Possible fire</b> on camera is double-checked by NVIDIA vision.</li>
+      <li><b>Explanations</b> go to <b>Qualcomm Cloud AI</b> first (Llama 3.3 70B on Qualcomm accelerators), then an NVIDIA cloud model, with local Qwen3 as the offline backup.</li>
+      <li><b>Work orders and deep questions</b> go to the cloud first, in the same order.</li>
+      <li><b>Possible fire</b> on camera is double-checked by a vision model: NVIDIA when a key is set, otherwise local Gemma 3 through Ollama (offline).</li>
       <li>The AI only explains. Speed limits and safety stops are made by fixed rules.</li>
     </ul>
   </section>
@@ -940,7 +982,7 @@ function normalize(raw){
   let sy = ml.symptoms ?? raw.symptoms ?? {};
   if (Array.isArray(sy)) sy = Object.fromEntries(sy.map(x => Array.isArray(x) ? x : [x.id ?? x.name, x.conf ?? x.confidence ?? x.score ?? 1]));
   d.ml = { rf_fault: ml.rf_fault ?? ml.fault ?? ml.label ?? ml.prediction ?? null,
-           rf_conf: ml.rf_conf ?? ml.confidence ?? ml.conf ?? raw.confidence ?? null, symptoms: sy };
+           rf_conf: ml.rf_conf ?? ml.confidence ?? ml.conf ?? raw.confidence ?? null, symptoms: sy, explain: ml.explain ?? null };
   if (!d.ml.rf_fault){
     const fn = d.kg_path.find(i => i.startsWith('fault:'));
     d.ml.rf_fault = d.status === 'healthy' ? 'normal' : fn ? labelFor(fn, d).toLowerCase() : 'abnormal behaviour';
@@ -1153,6 +1195,28 @@ function renderDiag(d){
   $('symptoms').innerHTML = sy.length
     ? sy.sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="sym"><span>${esc(k.includes(':') ? labelFor(k, d) : cap(k))}</span><div class="track"><div class="fill" style="width:${Math.round(v * 100)}%"></div></div><span class="pct">${Math.round(v * 100)}%</span></div>`).join('')
     : '<p class="muted">No feature is outside its baseline.</p>';
+  renderXai(ml.explain);
+}
+
+/* Explainable AI: how much each feature pushed the Random Forest toward its answer (in probability points) */
+function renderXai(x){
+  if (!x || !x.features || !x.features.length){
+    if (S.xaiKey !== 'none'){ S.xaiKey = 'none'; $('xai').innerHTML = '<p class="muted">No explanation for this sample (simulation mode, or an older backend).</p>'; $('xaiCap').textContent = ''; }
+    return;
+  }
+  const key = x.class + x.features.map(f => f.feature + Math.round(f.contribution * 100)).join();
+  if (key === S.xaiKey) return; S.xaiKey = key;
+  const max = Math.max(0.05, ...x.features.map(f => Math.abs(f.contribution)));
+  const cls = cap(String(x.class).replace(/_/g, ' '));
+  $('xaiTitle').textContent = `Why the classifier chose “${cls}”`;
+  if (!$('xai').querySelector('.xrow')) $('xai').innerHTML = '';
+  $('xai').innerHTML = x.features.map(f => {
+    const w = Math.abs(f.contribution) / max * 50, pos = f.contribution >= 0;
+    return `<div class="xrow" title="${esc(f.feature)} = ${esc(f.value)}"><span class="lab">${esc(f.label)}<small>${esc(niceNum(f.value))}</small></span>
+      <div class="xbar"><i class="${pos ? 'pos' : 'neg'}" style="left:${pos ? 50 : 50 - w}%;width:${w}%"></i></div>
+      <span class="pts">${pos ? '+' : '−'}${Math.abs(Math.round(f.contribution * 100))}</span></div>`;
+  }).join('');
+  $('xaiCap').textContent = `Points of probability for “${cls}”: it starts at ${Math.round(x.base * 100)}% before looking at any feature, and these features move it to ${Math.round(x.prob * 100)}%. Right = supports the answer, left = argues against. Exact tree-path attribution over all ${'300'} trees.`;
 }
 
 function renderKG(d){
@@ -1302,7 +1366,8 @@ const INTRO = '<div class="msg sys">Ask about the current state, the cause of an
 const ROUTE_WORD = { status:'Live data', explain:'Explain', deep:'Deep', identity:'About me', offtopic:'Off topic', safety:'Safety', vision:'Vision' };
 function modelWord(m){
   const s = String(m || '');
-  if (/nvidia|meta\/|llama/i.test(s)) return 'NVIDIA · ' + s.replace(/^.*\//, '').replace(/-instruct$/, '');
+  if (/^qualcomm/i.test(s)) return 'Qualcomm · ' + s.replace(/^qualcomm\s*/i, '');
+  if (/nvidia|meta\/|llama/i.test(s)) return 'NVIDIA · ' + s.replace(/^nvidia\s*/i, '').replace(/^.*\//, '').replace(/-instruct$/, '');
   if (!s.includes(':') && /rules|live|twin|fixed|answer|data/i.test(s)) return cap(s);
   return 'Local · ' + s;
 }
@@ -1783,12 +1848,13 @@ async function loadModels(){
     const s = await fetch('/llm/status', { cache:'no-store' }).then(r => r.json());
     if (MODELS.at) return;   // a full test already finished; keep its results
     $('mList').innerHTML = [
-      modelRow('NVIDIA ' + String(s.nvidia_model || 'cloud model').replace(/^.*\//, ''), 'Explanations and work orders (cloud)', s.nvidia_key_set ? null : false, s.nvidia_key_set ? 'key set' : 'no NVIDIA_API_KEY in .env'),
+      modelRow('Qualcomm ' + (s.qualcomm_model || 'Cloud AI'), 'First choice: explanations and work orders on Qualcomm Cloud AI', s.qualcomm_key_set ? null : false, s.qualcomm_key_set ? 'key set' : 'no QUALCOMM_API_KEY in .env (optional)'),
+      modelRow('NVIDIA ' + String(s.nvidia_model || 'cloud model').replace(/^.*\//, ''), 'Cloud backup', s.nvidia_key_set ? null : false, s.nvidia_key_set ? 'key set' : 'no NVIDIA_API_KEY in .env'),
       modelRow('Local ' + (s.model || 'model'), 'Offline backup through Ollama', s.ollama === 'up' ? !!s.model_ready : false, s.ollama !== 'up' ? 'Ollama not running' : s.model_ready ? 'installed' : 'run: ollama pull ' + s.model),
       modelRow('Router ' + (s.embed_model || 'embeddings'), 'Sorts questions by meaning', !!s.embed_ready, s.embed_ready ? '' : (s.embed_error || 'keyword fallback in use')),
-      modelRow('Vision ' + String(s.nvidia_vision_model || '').replace(/^.*\//, ''), 'Double-checks a possible fire', s.nvidia_key_set ? null : false, s.nvidia_key_set ? 'used on camera alarms' : 'needs the NVIDIA key')
+      modelRow('Vision ' + (s.nvidia_key_set ? String(s.nvidia_vision_model || '').replace(/^.*\//, '') : 'local ' + (s.vision_local_model || 'gemma3:4b')), 'Double-checks a possible fire (NVIDIA if a key is set, else local)', null, s.nvidia_key_set ? 'local model as backup' : 'runs offline through Ollama')
     ].join('');
-    $('askVia').textContent = s.nvidia_key_set ? 'NVIDIA cloud + local AI' : 'Local AI';
+    $('askVia').textContent = s.qualcomm_key_set ? 'Qualcomm Cloud AI + backups' : s.nvidia_key_set ? 'NVIDIA cloud + local AI' : 'Local AI';
   } catch {
     $('mList').innerHTML = modelRow('Backend', 'Answers questions', false, 'cannot reach /llm/status, so the built-in rules answer');
   }
@@ -1797,14 +1863,16 @@ async function testModels(){
   const b = $('llmTest'); if (b.disabled) return; b.disabled = true; b.innerHTML = '<span class="spinner"></span> Testing…';
   try {
     const t = await fetch('/llm/test', { cache:'no-store' }).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
-    const nv = t.nvidia || {}, lo = t.local || {}, em = t.embedding || {}, vi = t.vision || {};
+    const nv = t.nvidia || {}, lo = t.local || {}, em = t.embedding || {}, vi = t.vision || {}, qc = t.qualcomm || {};
     $('mList').innerHTML = [
-      modelRow('NVIDIA ' + String(nv.model || '').replace(/^.*\//, ''), 'Explanations and work orders (cloud)', !!nv.ok, nv.ok ? 'answered' : nv.error, nv.ms),
+      modelRow('Qualcomm ' + (qc.model || 'Cloud AI'), 'First choice: explanations and work orders on Qualcomm Cloud AI', !!qc.ok, qc.ok ? 'answered' : qc.error, qc.ms),
+      modelRow('NVIDIA ' + String(nv.model || '').replace(/^.*\//, ''), 'Cloud backup', !!nv.ok, nv.ok ? 'answered' : nv.error, nv.ms),
       modelRow('Local ' + (lo.model || ''), 'Offline backup through Ollama', !!lo.ok, lo.ok ? 'answered' : lo.error, lo.ms),
       modelRow('Router ' + (em.model || ''), 'Sorts questions by meaning', !!em.ok, em.ok ? '' : em.error, em.ms),
       modelRow('Vision ' + String(vi.model || '').replace(/^.*\//, ''), 'Double-checks a possible fire', !!vi.ok, vi.ok ? (vi.note || 'answered') : vi.error, vi.ms)
     ].join('');
-    $('askVia').textContent = nv.ok ? 'NVIDIA ' + String(nv.model || '').replace(/^.*\//, '') + (lo.ok ? ' + local backup' : '')
+    $('askVia').textContent = qc.ok ? 'Qualcomm ' + (qc.model || 'Cloud AI') + (nv.ok || lo.ok ? ' + backups' : '')
+      : nv.ok ? 'NVIDIA ' + String(nv.model || '').replace(/^.*\//, '') + (lo.ok ? ' + local backup' : '')
       : lo.ok ? 'Local ' + (lo.model || 'AI') + ' (cloud not answering)' : 'Built-in rules (no AI reachable)';
     MODELS.at = Date.now();
   } catch (e){
@@ -1852,6 +1920,77 @@ async function pollHw(){
   } catch { $('hwTxt').textContent = 'not connected'; HWS.level = 'ok'; }
 }
 setInterval(pollHw, 1000); pollHw();
+
+/* ---------- ML results: read from models/metrics.json through /ml/metrics ---------- */
+async function loadMl(){
+  const pct = v => v == null ? '—' : (v * 100).toFixed(1) + '%';
+  try {
+    const m = await fetch('/ml/metrics', { cache:'no-store' }).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+    const mean = m.mean || {}, folds = m.folds || [];
+    if (!folds.length){ $('mlBody').innerHTML = '<p class="muted">No honest test yet. Run scripts/download_cwru.py, extract_features.py and train_models.py.</p>'; return; }
+    $('mlWhen').textContent = (m.windows || '') + ' windows · ' + folds.length + ' folds';
+    const c = m.cnn, cnnBy = c && c.folds && c.folds.length ? Object.fromEntries(c.folds.map(f => [f.test_load_hp, f])) : null;
+    const cmp = cnnBy ? `<div class="table-wrap" style="margin-top:10px"><table>
+        <thead><tr><th>Model</th><th>Reads</th><th>Accuracy</th><th>Macro F1</th></tr></thead>
+        <tbody><tr><td>Random Forest (live)</td><td>7 hand-made features</td><td class="num">${pct(mean.accuracy)}</td><td class="num">${(mean.macro_f1 ?? 0).toFixed(2)}</td></tr>
+        <tr><td>1D-CNN (deep learning)</td><td>raw signal, ${((c.parameters || 0) / 1000).toFixed(0)}k parameters</td><td class="num">${pct(c.mean.accuracy)}</td><td class="num">${(c.mean.macro_f1 ?? 0).toFixed(2)}</td></tr></tbody>
+      </table></div>` : '';
+    $('mlBody').innerHTML = `<div class="mlbig">
+        <div><b>${pct(mean.accuracy)}</b><small>fault type correct on recordings it never saw</small></div>
+        <div><b class="good">${pct(mean.anomaly_detection_rate)}</b><small>faults detected as abnormal</small></div>
+        <div><b>${(mean.macro_f1 ?? 0).toFixed(2)}</b><small>macro F1 (all ${(m.classes || []).length} classes)</small></div>
+      </div>
+      ${cmp}
+      <div class="table-wrap" style="margin-top:10px"><table>
+        <thead><tr><th>Tested on</th><th>Accuracy (RF)</th>${cnnBy ? '<th>Accuracy (CNN)</th>' : ''}<th>Faults caught</th><th>False alarms</th></tr></thead>
+        <tbody>${folds.map(f => `<tr><td>${f.test_load_hp} hp load</td><td class="num">${pct(f.accuracy)}</td>${cnnBy ? `<td class="num">${pct((cnnBy[f.test_load_hp] || {}).accuracy)}</td>` : ''}<td class="num">${pct(f.anomaly_detection_rate)}</td><td class="num">${pct(f.anomaly_false_alarm_rate)}</td></tr>`).join('')}</tbody>
+      </table></div>
+      <p class="muted">Leave-one-load-out on CWRU bearing data (all signals at 12 kHz): trained on 3 motor loads, tested on the 4th, so no recording is in both.${cnnBy ? ' Both models use the same folds.' : ''} "Normal" shifts with load, which is why the live twin learns its own baseline on the running machine.</p>`;
+  } catch {
+    $('mlBody').innerHTML = '<p class="muted">Results not available (GET /ml/metrics). Update backend/main.py and run scripts/train_models.py.</p>';
+  }
+}
+loadMl();
+
+/* ---------- Edge AI: what the Qualcomm board infers on its own ---------- */
+async function pollEdge(){
+  try {
+    const e = await fetch('/edge/latest', { cache:'no-store' }).then(r => r.json());
+    const r = e.latest, NAMES = { ir_fault:'Inner race fault', or_fault:'Outer race fault', ball_fault:'Ball fault', healthy:'Healthy' }, nice = s => NAMES[s] || cap(String(s || '').replace(/_/g, ' '));
+    $('edgeWhen').textContent = e.connected ? 'board online' : e.seen_s_ago != null ? `last seen ${Math.round(e.seen_s_ago)} s ago` : '';
+    if (!r){
+      $('edgeBody').innerHTML = `<p class="muted">${e.exported ? 'Models are exported. Start the vyuha-board app on the UNO Q: it downloads them once, then runs on the board.' : 'Run <b>python scripts/export_edge.py</b>, then start the vyuha-board app on the UNO Q.'}</p>`;
+      return;
+    }
+    $('edgeBody').innerHTML = `<div class="mlbig">
+        <div><b class="${r.correct ? 'good' : ''}">${esc(nice(r.pred))}</b><small>${Math.round(r.confidence * 100)}% · true: ${esc(nice(r.true_label))} ${r.correct ? '✓' : '✗'}</small></div>
+        <div><b>${r.total_ms} ms</b><small>raw signal → features → 2 models, on the board (median ${e.median_ms ?? '—'} ms)</small></div>
+        <div><b>${Math.round(r.running_accuracy * 100)}%</b><small>correct of ${r.count} windows run on the board</small></div>
+      </div>
+      <p class="muted">The Qualcomm QRB2210 on the UNO Q runs the full pipeline in plain Python, with no laptop or internet: it computes the vibration features from a raw 2048-sample window (${r.features_ms} ms), then the Random Forest and Isolation Forest (${r.model_ms} ms; anomaly: ${r.anomaly ? 'yes' : 'no'}). Input is recorded CWRU windows until an accelerometer is fitted.</p>`;
+  } catch { $('edgeBody').innerHTML = '<p class="muted">Edge status not available (update backend/main.py).</p>'; }
+}
+pollEdge(); setInterval(pollEdge, 3000);
+
+/* ---------- phone alerts (ntfy / Telegram) ---------- */
+async function pollAlerts(){
+  try {
+    const a = await fetch('/alerts/status', { cache:'no-store' }).then(r => r.json());
+    const chip = $('alertChip');
+    chip.textContent = a.enabled ? 'on · ' + (a.channels || []).join(', ') : 'off';
+    chip.className = 'chip ' + (a.enabled ? 'ok' : '');
+    $('alertTest').disabled = !a.enabled;
+    const last = (a.log || [])[0];
+    $('alertNote').textContent = !a.enabled ? 'Set NTFY_TOPIC in .env and restart'
+      : last ? `Last: ${last.kind} at ${new Date(last.ts * 1000).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' })}${last.ok ? '' : ' (failed)'}` : 'Faults, safety stops and overheating are sent to your phone';
+  } catch { $('alertChip').textContent = 'unknown'; $('alertTest').disabled = true; }
+}
+$('alertTest').addEventListener('click', async () => {
+  const b = $('alertTest'); b.disabled = true; b.textContent = 'Sending…';
+  try { const r = await fetch('/alerts/test', { method:'POST' }).then(r => r.json()); $('alertNote').textContent = r.sent ? 'Sent. Check your phone.' : r.reason; } catch {}
+  b.textContent = 'Send test alert'; setTimeout(pollAlerts, 1500);
+});
+pollAlerts(); setInterval(pollAlerts, 10000);
 
 /* ---------- keys and full screen ---------- */
 function toggleFull(){ if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); }

@@ -3,6 +3,7 @@ from pathlib import Path
 import numpy as np, joblib
 from backend.kg_engine import KG
 from backend import db
+from backend.explain import ForestExplainer
 
 ROOT = Path(__file__).resolve().parents[1]
 Z_WEIGHTS = {"rms": 3, "peak": 3, "crest": 4, "kurtosis": 5, "fft_peak_hz": 4, "current_a": 3, "temp_c": 1}
@@ -54,6 +55,7 @@ class Pipeline:
         self.rf = joblib.load(ROOT / "models/rf_fault.joblib")
         self.rf.n_jobs = 1      # one row per message: thread start-up cost more than the trees (about 3x faster)
         self.iso = joblib.load(ROOT / "models/iso_forest.joblib")
+        self.explainer = ForestExplainer(self.rf, self.feature_names)
 
     def _ml(self, feats):
         row = [self.scaler.mean_[i] if feats.get(k) is None else feats[k]
@@ -61,8 +63,12 @@ class Pipeline:
         x = self.scaler.transform(np.array([row]))
         probs = self.rf.predict_proba(x)[0]
         i = int(np.argmax(probs))
+        try:
+            why = self.explainer.top(x[0], row, i)      # which features pushed the classifier to this answer
+        except Exception:
+            why = None
         return {"fault_type": str(self.rf.classes_[i]), "confidence": float(probs[i]),
-                "anomaly_cwru": bool(self.iso.predict(x)[0] == -1)}
+                "anomaly_cwru": bool(self.iso.predict(x)[0] == -1), "explain": why}
 
     def _symptoms(self, msg, z):
         """Map z-scores -> KG symptom ids with confidence (0-1)."""
@@ -124,7 +130,7 @@ class Pipeline:
             "health": health, "status": status, "diagnosis": diagnosis,
             "kg_path": kg_path, "action_taken": action,
             "kg_labels": {nid: self.kg.g.nodes[nid]["label"] for nid in kg_path if nid in self.kg.g},
-            "ml": {"rf_fault": ml["fault_type"], "rf_conf": round(ml["confidence"], 2),
+            "ml": {"rf_fault": ml["fault_type"], "rf_conf": round(ml["confidence"], 2), "explain": ml.get("explain"),
                    "symptoms": {self.kg.g.nodes[s]["label"]: c for s, c in symptoms.items()}},
         })
         label = (self.kg.fault_label(fault_id) if fault_id else "anomaly") if status == "fault" else None

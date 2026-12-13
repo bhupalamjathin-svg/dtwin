@@ -52,6 +52,8 @@ from backend.llm import ask_llm, llm_status
 from backend.router import route_question, router_status
 from backend.safety import safety_router, command as safety_command
 app.include_router(safety_router)
+from backend.edge import edge_router
+app.include_router(edge_router)
 
 
 class AskIn(BaseModel):
@@ -66,6 +68,21 @@ async def ask(body: AskIn):
     except Exception as e:
         # The dashboard falls back to its built-in answers when answer is None
         return {"answer": None, "error": str(e)}
+
+
+@app.get("/ml/metrics")
+def ml_metrics():
+    """Results of the honest model test (scripts/train_models.py writes models/metrics.json)."""
+    import json
+    from pathlib import Path
+    f = Path(__file__).resolve().parents[1] / "models" / "metrics.json"
+    if not f.exists():
+        return JSONResponse({"error": "no models/metrics.json yet: run scripts/train_models.py"}, status_code=404)
+    out = json.loads(f.read_text())
+    cnn = f.parent / "metrics_cnn.json"          # deep-learning comparison (scripts/train_cnn.py), if it has been run
+    if cnn.exists():
+        out["cnn"] = json.loads(cnn.read_text())
+    return JSONResponse(out)
 
 
 @app.get("/alerts/status")

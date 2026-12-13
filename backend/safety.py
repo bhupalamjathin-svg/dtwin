@@ -124,8 +124,6 @@ async def report(ev: SafetyEvent):
 async def verify(req: VerifyRequest):
     """The local model saw a possible fire or smoke. Ask the cloud vision model; if it agrees, raise the alarm.
     The local model can still raise the alarm on its own, so safety never depends on the cloud."""
-    if not nvidia_key():
-        return {"checked": False, "reason": "No NVIDIA_API_KEY set"}
     now = time.time()
     if now - _last_verify.get(req.source, 0) < 4:
         return {"checked": False, "reason": "rate limited"}
@@ -140,11 +138,11 @@ async def verify(req: VerifyRequest):
         await report(SafetyEvent(kind=hit, level="alarm", confidence=v["confidence"], source=req.source, snapshot=req.snapshot))
         ev = STATE["events"][0] if STATE["events"] else None
         if ev and ev["kind"] == hit:
-            ev["via"] = "confirmed by NVIDIA vision"
+            ev["via"] = f"confirmed by {v.get('model') or 'AI vision'}"
             if v["what"]:
                 ev["description"] = ev.get("description") or v["what"]
         if STATE["stopped_by"] and STATE["stopped_by"].get("kind") == hit:
-            STATE["stopped_by"]["via"] = "confirmed by NVIDIA vision"
+            STATE["stopped_by"]["via"] = f"confirmed by {v.get('model') or 'AI vision'}"
     return {"checked": True, "confirmed": confirmed, **{k: v[k] for k in ("fire", "smoke", "confidence", "what")}}
 
 

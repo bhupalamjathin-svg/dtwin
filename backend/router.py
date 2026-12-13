@@ -66,6 +66,8 @@ NVIDIA_VISION_MODELS = [m.strip() for m in (os.getenv("NVIDIA_VISION_MODEL") or 
                         "nvidia/nemotron-3.5-super-vl-120b-a12b,meta/llama-3.2-90b-vision-instruct").split(",") if m.strip()]
 NVIDIA_VISION_MODEL = NVIDIA_VISION_MODELS[0]
 EMBED_MODEL = os.getenv("DTWIN_EMBED_MODEL", "nomic-embed-text")
+# Local vision model (Ollama), used for the fire/smoke second opinion when there is no NVIDIA key or NVIDIA fails
+LOCAL_VISION_MODEL = os.getenv("DTWIN_VISION_LOCAL", "gemma3:4b")
 SELF_URL = os.getenv("DTWIN_SELF_URL", "http://127.0.0.1:8000")
 
 
@@ -437,7 +439,44 @@ NV_TEST = {}
 TEST_JPEG = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAoHBwgHBgoICAgLCgoLDhgQDg0NDh0VFhEYIx8lJCIfIiEmKzcvJik0KSEiMEExNDk7Pj4+JS5ESUM8SDc9Pjv/2wBDAQoLCw4NDhwQEBw7KCIoOzs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozv/wAARCABAAGADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDnqKKK8U/QQooooAKKfFFJPII4Y3kduiopJP4Cugs/Bl7MA11NHbAg/KPnYHPfHH61nUrU6fxuxnOpCHxM5yiuluvBV1Gm62uo5yASVZdhPoB1H54rAubW4s5jDcwvE47MOvbI9Rx1pU61Op8DuEKsJ/CyGiiitTQKKKKACiiigAooq/odqt5rVrC+NpfcwK5BCjdjHvjFTKSjFyfQmT5U2zsvD2irpVoHlQfa5B+8bOdo7KP0z7/hWvRRXzE5yqScpbngzm5y5mFUNY0qLVrJonUeaoJic8bW+voe/wD+qr9FKMnCSktxRk4u6PKpYngmeGRdrxsVYZzgjg0ytrxZarba47JgCdBJgLjB5B+uSM/jWLX09KfPBS7nvQlzxUgoooqywooooAK0vD062+vWjuCQX2cerAqP1NZtFTOPNFx7kyjzRa7nrFFZ+i6qmrWKy5RZl4ljU/dP+B6/p2rQr5ecXCTjLdHgSi4uzCiiq2o38Wm2UlzMR8o+VScb27AfWlFOTshJNuyON8YTrLrmxQQYYlRs9zy3H4MKwqkuJ2ubmW4cANK5dgOmSc1HX09KHJBR7Hv048kFEKKKK0LCiiigAooooAns725sJxPaymOTBGRzkehB4NdPZ+NlwFvbQg4OXhOcnP8AdPTj3rkaKxq4enV+JGVSjCp8SOwuvG0ATFpaSMxB5lIUKe3Azn9K5rUNTu9UmEl1Ju252KBhVB9B/k8VUopUsNSpaxWoqdCnT1igooorc2CiiigD/9k="   # red square with a yellow dot, for the self test
 
 
+VISION_LAST = {"model": None}
+
+
+async def _vision_local(prompt: str, data_url: str, max_tokens: int = 120) -> str:
+    """Same question to a local vision model through Ollama (offline; no key needed)."""
+    b64 = data_url.split(",", 1)[1] if "," in data_url else data_url
+    async with httpx.AsyncClient(timeout=httpx.Timeout(60, connect=4)) as client:
+        r = await client.post(f"{OLLAMA_URL}/api/chat", json={
+            "model": LOCAL_VISION_MODEL, "stream": False, "keep_alive": "30m",
+            "options": {"temperature": 0.1, "num_predict": max_tokens},
+            "messages": [{"role": "user", "content": prompt, "images": [b64]}]})
+        if r.status_code == 404:
+            raise RuntimeError(f"local vision model missing: run  ollama pull {LOCAL_VISION_MODEL}")
+        r.raise_for_status()
+        text = L.clean_answer((r.json().get("message") or {}).get("content") or "")
+    if not text:
+        raise RuntimeError("local vision model gave an empty answer")
+    VISION_OK.update(at=time.time(), model=f"local {LOCAL_VISION_MODEL}")
+    VISION_LAST["model"] = f"local {LOCAL_VISION_MODEL}"
+    return text
+
+
 async def _vision_call(prompt: str, data_url: str, max_tokens: int = 120) -> str:
+    """NVIDIA vision first when a key is set, otherwise (or if it fails) the local Ollama vision model."""
+    if not data_url:
+        raise RuntimeError("no image")
+    if nvidia_key():
+        try:
+            return await _vision_nvidia(prompt, data_url, max_tokens)
+        except Exception as e:
+            try:
+                return await _vision_local(prompt, data_url, max_tokens)
+            except Exception as e2:
+                raise RuntimeError(f"NVIDIA: {e} | local: {e2}")
+    return await _vision_local(prompt, data_url, max_tokens)
+
+
+async def _vision_nvidia(prompt: str, data_url: str, max_tokens: int = 120) -> str:
     """Send one image + prompt to the NVIDIA vision model. Tries the OpenAI image format,
     then NVIDIA's inline <img> format, since hosted vision models differ."""
     key = nvidia_key()
@@ -461,6 +500,7 @@ async def _vision_call(prompt: str, data_url: str, max_tokens: int = 120) -> str
                 if r.status_code < 400:
                     NVIDIA_VISION_MODEL = model
                     VISION_OK.update(at=time.time(), model=model)
+                    VISION_LAST["model"] = f"NVIDIA {model}"
                     return _msg_text(r.json())[0]
                 last = f"{model}: {r.status_code} {r.text[:160]}"
                 if r.status_code in (401, 403):
@@ -503,7 +543,8 @@ async def verify_hazard(jpeg_data_url: str, kind: str) -> dict:
     except Exception:
         conf = 0.6
     return {"fire": bool(data.get("fire")), "smoke": bool(data.get("smoke")),
-            "confidence": max(0.0, min(1.0, conf)), "what": str(data.get("what", ""))[:120], "raw": text[:200]}
+            "confidence": max(0.0, min(1.0, conf)), "what": str(data.get("what", ""))[:120], "raw": text[:200],
+            "model": VISION_LAST["model"]}
 
 
 # ---------------------------------------------------------------- main entry
@@ -595,7 +636,7 @@ async def router_status() -> dict:
     return {**local, "embed_model": EMBED_MODEL, "embed_ready": embed_ready, "embed_error": None if embed_ready else _embed_error,
             "nvidia_key_set": bool(nvidia_key()), "nvidia_model": NVIDIA_MODEL, "nvidia_models": NVIDIA_MODELS, "prefer": PREFER,
             "qualcomm_key_set": bool(qualcomm_key()), "qualcomm_model": QUALCOMM_MODEL, "qualcomm_url": QUALCOMM_URL,
-            "nvidia_vision_model": NVIDIA_VISION_MODEL}
+            "nvidia_vision_model": NVIDIA_VISION_MODEL, "vision_local_model": LOCAL_VISION_MODEL}
 
 
 async def self_test() -> dict:
@@ -626,16 +667,15 @@ async def self_test() -> dict:
         jobs.append(timed("qualcomm", lambda: NV_TEST.get("qualcomm") or QUALCOMM_MODEL, qualcomm()))
     if nvidia_key():
         jobs.append(timed("nvidia", lambda: NV_TEST.get("model") or NVIDIA_MODEL, nvidia()))
-        if time.time() - VISION_OK["at"] >= 600:
-            jobs.append(timed("vision", lambda: NVIDIA_VISION_MODEL,
-                              _vision_call("What two colours are in this image? Answer in three words.", TEST_JPEG, max_tokens=20)))
+    if time.time() - VISION_OK["at"] >= 600:
+        jobs.append(timed("vision", lambda: VISION_LAST["model"] or (NVIDIA_VISION_MODEL if nvidia_key() else f"local {LOCAL_VISION_MODEL}"),
+                          _vision_call("What two colours are in this image? Answer in three words.", TEST_JPEG, max_tokens=20)))
     out = dict(await asyncio.gather(*jobs))
     if not qualcomm_key():
         out["qualcomm"] = {"ok": False, "model": QUALCOMM_MODEL, "error": "No QUALCOMM_API_KEY in .env (optional)"}
     if not nvidia_key():
-        out["nvidia"] = {"ok": False, "model": NVIDIA_MODEL, "error": "No NVIDIA_API_KEY in .env"}
-        out["vision"] = {"ok": False, "model": NVIDIA_VISION_MODEL, "error": "needs NVIDIA_API_KEY"}
-    elif "vision" not in out:
+        out["nvidia"] = {"ok": False, "model": NVIDIA_MODEL, "error": "No NVIDIA_API_KEY in .env (optional)"}
+    if "vision" not in out:
         out["vision"] = {"ok": True, "model": VISION_OK["model"],
                          "note": "worked on a camera alert at " + time.strftime("%H:%M", time.localtime(VISION_OK["at"]))}
     return out
